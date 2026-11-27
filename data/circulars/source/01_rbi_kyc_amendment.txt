@@ -1,0 +1,25 @@
+TITLE: Master Direction - Know Your Customer (KYC) Direction - Amendment
+REGULATOR: RBI
+REF: SAMPLE/RBI/DOR/2026-27/KYC-07
+DATE: 2026-11-10
+---
+1. Introduction
+The Reserve Bank has reviewed the Master Direction on Know Your Customer (KYC) in view of the growing use of digital onboarding and the risk of misuse of accounts. This amendment revises the periodicity of KYC updation, the storage of V-CIP records and the threshold for identifying beneficial owners.
+
+2. Applicability
+These directions shall apply to all Regulated Entities (REs), including scheduled commercial banks, small finance banks, payments banks and non-banking financial companies.
+
+3.1 Periodic updation of KYC
+REs shall carry out periodic updation of KYC at least once every two years for high-risk customers, once every eight years for medium-risk customers and once every ten years for low-risk customers.
+
+3.2 Completion of periodic updation
+Where periodic updation is due, REs shall complete the updation within 30 days of the due date and shall not freeze the account of a customer solely on the ground of pending updation during this period.
+
+4.1 Storage of V-CIP records
+REs shall ensure that video recordings of V-CIP sessions are stored in a safe and secure manner, with date and time stamps, and are retained for a period of at least five years from the date of the session.
+
+4.2 Beneficial owner threshold
+For companies, REs shall identify as beneficial owner any natural person who holds more than 10 percent of the shares, capital or profits of the company.
+
+5. Effective date
+These amendments shall come into force with effect from 01 January 2027. REs shall align their board-approved KYC policies before the effective date.

@@ -110,6 +110,7 @@ GenX-ComplyX/
 │       ├── models.py            # SQLAlchemy tables
 │       ├── schemas.py           # Pydantic request/response + LLM output schemas
 │       ├── api/
+│       │   ├── reference.py     # /seed, /users, /policies, /controls
 │       │   ├── documents.py     # upload, ingest URL, list, analyse
 │       │   ├── findings.py      # list findings, review (approve/edit/reject)
 │       │   ├── actions.py       # list/update action items
@@ -139,9 +140,11 @@ GenX-ComplyX/
 │       └── pages/               # Dashboard, Ingest, Circulars, ReviewQueue, Actions,
 │                                #   Policies, AuditTrail, AskPolicy
 ├── data/
-│   ├── circulars/               # sample circular PDFs (3–5)
-│   ├── policy_handbook.md       # mock internal policy handbook
-│   └── control_register.xlsx    # mock control register
+│   ├── circulars/               # 4 sample circular PDFs (generated)
+│   │   └── source/              # editable .txt sources the PDFs are rendered from
+│   ├── policy_handbook.md       # mock internal policy handbook (7 policies, 21 sections)
+│   ├── control_register.xlsx    # mock control register (12 controls, generated)
+│   └── expected_findings.md     # answer key for checking the AI output
 ├── scripts/
 │   └── make_sample_data.py      # builds the sample PDFs + control register
 └── tests/
@@ -181,7 +184,10 @@ Interactive docs: `http://localhost:8000/docs`
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| POST | `/seed` | Load the policy handbook and control register (idempotent) |
+| POST | `/seed` | Load users, the policy handbook and the control register (idempotent) |
+| GET | `/users` | List users (filter by `role`), used for the owner/reviewer dropdowns and the role switcher |
+| GET | `/policies` | Policy handbook grouped by policy, with sections and linked-finding counts |
+| GET | `/controls` | Control register with owners and linked-finding counts |
 | POST | `/documents/upload` | Upload a circular PDF (multipart: file, regulator, title) |
 | POST | `/documents/from-url` | Ingest a circular from a regulator URL (PDF or HTML) |
 | GET | `/documents` | List circulars |
@@ -241,8 +247,17 @@ cp .env.example .env
 
 No manual step is needed: tables are created when the API starts. To reset, stop the API and delete `complyx.db`.
 
+The sample data files are already in the repo. Rebuild them only if you edit the sources:
+
 ```powershell
-python scripts/make_sample_data.py     # builds data/circulars/*.pdf and data/control_register.xlsx
+python scripts/make_sample_data.py     # rebuilds data/circulars/*.pdf and data/control_register.xlsx
+```
+
+Then load the reference data (users, policy handbook, control register) into the database. This is safe to run any number of times:
+
+```powershell
+curl.exe -X POST http://localhost:8000/seed
+# → {"users":6,"policies":7,"policy_sections":21,"controls":12}
 ```
 
 ## 11. Running

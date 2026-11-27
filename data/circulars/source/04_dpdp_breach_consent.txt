@@ -1,0 +1,22 @@
+TITLE: Digital Personal Data Protection - Notice, Consent and Breach Intimation Obligations
+REGULATOR: MeitY
+REF: SAMPLE/MeitY/DPDP/2026/NCB-01
+DATE: 2026-11-05
+---
+Section 5(1) Notice
+Every request made to a Data Principal for consent shall be accompanied by a notice informing the Data Principal of the personal data and the purpose for which it is proposed to be processed, the manner in which the Data Principal may exercise their rights, and the manner in which the Data Principal may make a complaint to the Data Protection Board.
+
+Section 6(4) Withdrawal of consent
+Where consent is the basis of processing, the Data Principal shall have the right to withdraw consent at any time, and the ease of doing so shall be comparable to the ease with which such consent was given.
+
+Section 8(6) Intimation of personal data breach
+In the event of a personal data breach, the Data Fiduciary shall give intimation of such breach to the Data Protection Board and to each affected Data Principal. A detailed report shall be furnished to the Board within 72 hours of becoming aware of the breach.
+
+Section 8(7) Erasure of personal data
+A Data Fiduciary shall erase personal data upon the Data Principal withdrawing consent or as soon as it is reasonable to assume that the specified purpose is no longer being served, unless retention is necessary for compliance with any law.
+
+Section 8(9) Contact details
+A Data Fiduciary shall publish, in a prominent manner on its website or app, the business contact information of the Data Protection Officer who is able to answer questions of the Data Principal about the processing of their personal data.
+
+Section 10 Commencement
+The obligations set out above shall apply with effect from 01 February 2027.

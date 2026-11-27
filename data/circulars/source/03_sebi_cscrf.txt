@@ -1,0 +1,22 @@
+TITLE: Cybersecurity and Cyber Resilience Framework (CSCRF) for Regulated Entities
+REGULATOR: SEBI
+REF: SAMPLE/SEBI/HO/ITD/2026/CSCRF-03
+DATE: 2026-10-15
+---
+1. Applicability
+This framework shall apply to all SEBI Regulated Entities (REs), including stock brokers, depository participants and portfolio managers.
+
+2.1 Vulnerability assessment and penetration testing
+REs shall conduct Vulnerability Assessment and Penetration Testing (VAPT) of all critical systems at least twice in a financial year.
+
+2.2 Submission of VAPT reports
+REs shall submit the VAPT report to SEBI within one month of completion of the VAPT, along with the action taken report on the findings.
+
+3.1 Chief Information Security Officer
+REs shall designate a full-time Chief Information Security Officer (CISO) who shall report directly to the Managing Director or Chief Executive Officer.
+
+4.1 Third-party service providers
+REs shall ensure that contracts with third-party technology service providers include the right of the RE and of SEBI to audit the service provider.
+
+5. Compliance confirmation
+REs shall submit a confirmation of compliance with this framework, approved by their Board, within 30 days from the date of this circular.

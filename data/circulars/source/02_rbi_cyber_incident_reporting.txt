@@ -1,0 +1,22 @@
+TITLE: Cyber Security Framework - Reporting of Cyber Security Incidents
+REGULATOR: RBI
+REF: SAMPLE/RBI/DoS/2026-27/CSITE-12
+DATE: 2026-11-20
+---
+1. Background
+Regulated Entities are increasingly exposed to cyber attacks that can disrupt services and compromise customer data. Timely reporting of incidents allows the Reserve Bank to assess systemic risk and coordinate a response.
+
+2.1 Reporting of incidents
+REs shall report all cyber security incidents to the Reserve Bank within 6 hours of detection, through the CSITE incident reporting portal.
+
+2.2 Root cause analysis
+REs shall conduct a root cause analysis of every reported incident and submit the final incident report to the Reserve Bank within 14 days of detection.
+
+3.1 Retention of ICT logs
+REs shall maintain logs of all ICT systems for a rolling period of 180 days, and such logs shall be stored within Indian jurisdiction.
+
+4.1 Cyber crisis management plan
+REs shall have a Board-approved Cyber Crisis Management Plan which shall be reviewed at least annually.
+
+5. Compliance timeline
+REs shall ensure compliance with the provisions of this circular within 30 days from the date of this circular.

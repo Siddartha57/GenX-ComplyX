@@ -1,0 +1,10 @@
+# Normalise line endings in the repo (LF), let Windows checkouts use CRLF where needed
+* text=auto eol=lf
+*.ps1 text eol=crlf
+
+# Binary files: never touch
+*.pdf  binary
+*.xlsx binary
+*.png  binary
+*.jpg  binary
+*.ico  binary
