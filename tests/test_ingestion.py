@@ -1,13 +1,11 @@
 """Phase 3 gate: circulars are turned into clean, correctly numbered clauses."""
 from datetime import date
 
-import httpx
 import pytest
 from fpdf import FPDF
 
 from backend.app import models as m
-from backend.app.agents import ingestion
-from backend.app.agents.ingestion import IngestionError, parse_html, parse_pdf, parse_text
+from backend.app.agents.ingestion import IngestionError, parse_pdf, parse_text
 from backend.app.config import get_settings
 
 CIRCULARS = get_settings().data_dir / "circulars"
@@ -51,58 +49,41 @@ def test_lettered_subclauses_get_parent_prefix():
     assert [c.clause_ref for c in doc.clauses] == ["3", "3(a)", "3(b)", "4"]
 
 
-def test_html_page_with_split_refs_and_navigation():
-    html = """<html><body><nav>Home | About | Contact</nav><main>
-      <h1>Circular on Fraud Reporting</h1>
-      <p>1.</p><p>Banks shall report frauds within 7 days.</p>
-      <p>2.</p><p>Banks shall maintain a fraud register.</p>
-    </main><footer>Copyright RBI</footer></body></html>"""
-    doc = parse_html(html)
-    assert [c.clause_ref for c in doc.clauses] == ["1", "2"]
-    assert "Home" not in doc.text and "Copyright" not in doc.text
-
-
-def test_aspnet_page_wrapped_in_form_is_readable():
-    html = "<html><body><form id='form1'><table><tr><td>" \
-           "<p>1. Scope</p><p>Applies to all banks.</p><p>2. Reporting</p><p>Banks shall report within 7 days.</p>" \
-           "</td></tr></table></form></body></html>"
-    assert [c.clause_ref for c in parse_html(html).clauses] == ["1", "2"]
-
-
-REAL_LAYOUT_HTML = """<html><body><form id="form1">
-<a href="#main">Skip to main content</a><div>Change Language</div><div>Notifications</div>
-<table><tr><td>
-  <p><b>Stripping/Reconstitution in State Government Securities</b></p>
-  <p>RBI/2025-26/54<br>IDMD.RD.S390/10.18.060/2025-26</p>
-  <p>June 12, 2025</p>
-  <p>All Market Participants</p>
-  <p>Madam/Sir,</p>
-  <p><b>Stripping/Reconstitution in State Government Securities</b></p>
-  <p>Please refer to the Statement announced on <a href="#">August 07, 2019</a> on State
-     Development Loans<sup>1</sup> (SDLs).</p>
-  <p>2. Based on consultation, it has been decided to permit stripping from
-     <a href="#">April 1, 2010</a> in eligible securities.</p>
-  <p>3. Eligible securities</p><p>All fixed coupon securities shall be eligible.</p>
-  <p>4. Placing of Request</p>
-  <p>(a) Market Participants can place requests directly.</p>
-  <p>(b) Gilt Account Holders shall place requests with their custodians.</p>
-  <p>5. This shall come into effect from the date of this circular.</p>
-  <p>Yours faithfully,</p><p>(Officer Name)</p><p>Chief General Manager</p>
-  <p>1 State Development Loans are now known as State Government Securities.</p>
-</td></tr></table>
-<div>January</div><div>February</div><div>March</div>
-</form></body></html>"""
+# Layout of a real RBI letter-style circular (as extracted from its PDF/page text)
+REAL_LAYOUT_TEXT = """Stripping/Reconstitution in State Government Securities
+RBI/2025-26/54
+IDMD.RD.S390/10.18.060/2025-26
+June 12, 2025
+All Market Participants
+Madam/Sir,
+Stripping/Reconstitution in State Government Securities
+Please refer to the Statement announced on August 07, 2019 on State
+Development Loans 1 (SDLs).
+2. Based on consultation, it has been decided to permit stripping from
+April 1, 2010 in eligible securities.
+3. Eligible securities
+All fixed coupon securities shall be eligible.
+4. Placing of Request
+(a) Market Participants can place requests directly.
+(b) Gilt Account Holders shall place requests with their custodians.
+5. This shall come into effect from the date of this circular.
+Yours faithfully,
+(Officer Name)
+Chief General Manager
+1 State Development Loans are now known as State Government Securities.
+January
+February"""
 
 
 def test_real_regulator_letter_layout():
-    doc = parse_html(REAL_LAYOUT_HTML)
+    doc = parse_text(REAL_LAYOUT_TEXT)
     assert doc.title == "Stripping/Reconstitution in State Government Securities"
     assert doc.ref_no == "RBI/2025-26/54" and doc.issue_date == date(2025, 6, 12)
     assert doc.regulator == "RBI"
     assert [c.clause_ref for c in doc.clauses] == ["preamble", "2", "3", "4", "4(a)", "4(b)", "5"]
-    assert "Skip to main content" not in doc.clauses[0].text and "Madam" not in doc.clauses[0].text
+    assert "Madam" not in doc.clauses[0].text
     c = {c.clause_ref: c.text for c in doc.clauses}
-    assert "from April 1, 2010 in eligible securities" in c["2"]          # inline link kept in sentence
+    assert "from April 1, 2010 in eligible securities" in c["2"]          # wrapped line joined
     assert c["5"].endswith("date of this circular.")                     # signature/footnotes/menus cut
     assert "January" not in doc.text and "Yours faithfully" not in doc.text
 
@@ -124,32 +105,6 @@ def test_non_pdf_is_rejected():
         parse_pdf(b"hello world")
 
 
-# ---------------------------------------------------------------- URL fetching
-def test_internal_urls_are_blocked():
-    for url in ("http://127.0.0.1/x", "http://localhost/admin", "file:///etc/passwd", "ftp://rbi.org.in/a"):
-        with pytest.raises(IngestionError):
-            ingestion.check_public_url(url)
-
-
-def test_fetch_url_parses_pdf_and_blocks_redirect_to_internal(monkeypatch):
-    pdf_bytes = (CIRCULARS / "03_sebi_cscrf.pdf").read_bytes()
-    monkeypatch.setattr(ingestion, "_resolve",
-                        lambda host: ["10.0.0.5"] if host == "intranet.local" else ["8.8.8.8"])
-
-    def handler(request: httpx.Request):
-        if request.url.path == "/circular.pdf":
-            return httpx.Response(200, content=pdf_bytes, headers={"content-type": "application/pdf"})
-        return httpx.Response(302, headers={"location": "http://intranet.local/secret"})
-
-    client = httpx.Client(transport=httpx.MockTransport(handler))
-    doc = ingestion.fetch_url("https://www.sebi.gov.in/circular.pdf", client=client)
-    assert doc.regulator == "SEBI" and len(doc.clauses) == 6
-
-    with pytest.raises(IngestionError, match="internal network"):
-        ingestion.fetch_url("https://www.sebi.gov.in/redirect", client=client)
-
-
-# ---------------------------------------------------------------- API
 def _upload(client, name, **form):
     with open(CIRCULARS / name, "rb") as f:
         return client.post("/documents/upload", files={"file": (name, f, "application/pdf")}, data=form)
@@ -193,23 +148,6 @@ def test_form_fields_override_auto_detection(client):
 def test_bad_uploads_return_422(client):
     r = client.post("/documents/upload", files={"file": ("x.pdf", b"not a pdf", "application/pdf")})
     assert r.status_code == 422 and "not a PDF" in r.json()["detail"]
-
-
-def test_from_url_rejects_internal_address(client):
-    r = client.post("/documents/from-url", json={"url": "http://127.0.0.1:8000/health"})
-    assert r.status_code == 422 and "internal" in r.json()["detail"]
-
-
-def test_from_url_success(client, monkeypatch):
-    html = "<html><body><main><p>Ref. No.: TEST/URL/1</p><p>Date: 01 December 2026</p>" \
-           "<h1>Fraud Risk Circular</h1><p>1. Scope</p><p>Applies to banks.</p>" \
-           "<p>2. Reporting</p><p>Banks shall report frauds within 7 days.</p></main></body></html>"
-    monkeypatch.setattr(ingestion, "fetch_url", lambda url: parse_html(html))
-    r = client.post("/documents/from-url", json={"url": "https://www.rbi.org.in/x", "regulator": "RBI"})
-    assert r.status_code == 201, r.text
-    d = r.json()
-    assert d["source_type"] == "url" and d["ref_no"] == "TEST/URL/1" and d["issue_date"] == "2026-12-01"
-    assert d["title"] == "Fraud Risk Circular" and d["clause_count"] == 2
 
 
 def test_unknown_document_404(client):

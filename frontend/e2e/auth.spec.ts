@@ -135,3 +135,47 @@ test("officer adds a user, who can then sign in with their role", async ({ page 
   await loginWithForm(page, "meera", "Meera#2026!", "Control Owner");
   await expect(page.getByTestId("current-user")).toContainText("Meera Shah");
 });
+
+test("profile: clicking your name opens your profile, for every role", async ({ page }) => {
+  for (const [username, name, role, section] of [
+    ["priya", "Priya Menon", "Compliance Officer", "Your work"],
+    ["rahul", "Rahul Verma", "Control Owner", "Your action items"],
+    ["karan", "Karan Mehta", "Employee", "Your shortcut"],
+  ] as const) {
+    await loginAs(page, username);
+    await page.goto(username === "karan" ? "/ask" : "/");
+    await page.getByTestId("current-user").click();
+    await expect(page).toHaveURL(/\/profile$/);
+    await expect(page.locator(".profile-id h2")).toHaveText(name);
+    await expect(page.locator(".profile-id .pill")).toHaveText(role);
+    await expect(page.locator(".profile-facts")).toContainText(username);
+    await expect(page.getByRole("heading", { name: `What you can do as ${role}` })).toBeVisible();
+    await expect(page.getByRole("heading", { name: section })).toBeVisible();
+  }
+  await shot(page, "desktop-11-profile-employee");
+});
+
+test("profile: change your own password, then sign in with it", async ({ page }) => {
+  await page.goto("/login");
+  await loginWithForm(page, "neha", "Treasury#2026", "Control Owner");      // user created in the test above
+  await page.getByTestId("current-user").click();
+  await page.getByLabel("Current password").fill("wrong-password");
+  await page.getByLabel(/^New password/).fill("Treasury#2027");
+  await page.getByLabel("Confirm new password").fill("Treasury#2027");
+  await page.getByRole("button", { name: "Change password" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Your current password is incorrect");
+  await page.getByLabel("Current password").fill("Treasury#2026");
+  await page.getByLabel("Confirm new password").fill("Treasury#2028");
+  await page.getByRole("button", { name: "Change password" }).click();
+  await expect(page.getByRole("alert")).toHaveText("The new passwords don't match.");
+  await page.getByLabel("Confirm new password").fill("Treasury#2027");
+  await page.getByRole("button", { name: "Change password" }).click();
+  await expect(toast(page)).toContainText("Password changed");
+  await shot(page, "desktop-12-profile-owner");
+
+  await page.getByRole("button", { name: "Sign out" }).first().click();
+  await loginWithForm(page, "neha", "Treasury#2026", "Control Owner");
+  await expect(page.getByRole("alert")).toHaveText("Incorrect username or password");
+  await loginWithForm(page, "neha", "Treasury#2027", "Control Owner");
+  await expect(page.getByTestId("current-user")).toContainText("Neha Kapoor");
+});

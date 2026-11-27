@@ -9,8 +9,8 @@ export const SHOTS = process.env.SHOTS ?? path.join(os.tmpdir(), "complyx-shots"
 export const API = "http://localhost:8001";        // the test backend started by playwright.config.ts
 fs.mkdirSync(SHOTS, { recursive: true });
 
-// 401/403/409/422 responses are expected in some tests (wrong password, duplicate upload, validation).
-const EXPECTED = /Failed to load resource: the server responded with a status of (401|403|409|422)/;
+// 400/401/403/409/422 responses are expected in some tests (wrong password, duplicate upload, validation).
+const EXPECTED = /Failed to load resource: the server responded with a status of (400|401|403|409|422)/;
 
 /** Fail any test that produces a browser console error or an uncaught exception. */
 export function failOnConsoleErrors() {

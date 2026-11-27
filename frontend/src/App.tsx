@@ -12,6 +12,7 @@ import Dashboard from "@/pages/Dashboard";
 import Ingest from "@/pages/Ingest";
 import Login from "@/pages/Login";
 import Policies from "@/pages/Policies";
+import Profile from "@/pages/Profile";
 import ReviewQueue from "@/pages/ReviewQueue";
 import Search from "@/pages/Search";
 import Users from "@/pages/Users";
@@ -57,6 +58,7 @@ export default function App() {
           <Route path="ask" element={<ErrorBoundary><AskPolicy /></ErrorBoundary>} />
           <Route path="search" element={<ErrorBoundary><Search /></ErrorBoundary>} />
           <Route path="users" element={<ErrorBoundary><Users /></ErrorBoundary>} />
+          <Route path="profile" element={<ErrorBoundary><Profile /></ErrorBoundary>} />
           <Route path="*" element={<Empty icon="?" title="Page not found"><Link className="primary" to="/">Go to dashboard</Link></Empty>} />
         </Route>
       </Routes>

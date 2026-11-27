@@ -102,7 +102,6 @@ def test_owner_can_read_but_not_decide(client):
     assert client.post(f"/documents/{doc['id']}/analyze", headers=rahul).status_code == 403
     assert client.post(f"/documents/{doc['id']}/analyze").status_code == 202
     assert client.post("/seed", headers=rahul).status_code == 403
-    assert client.post("/documents/from-url", json={"url": "https://8.8.8.8/x"}, headers=rahul).status_code == 403
 
     findings = client.get("/findings", headers=rahul).json()           # read access is fine
     assert findings
@@ -205,3 +204,26 @@ def test_database_from_before_login_is_upgraded(tmp_path):
         assert priya.username == "priya" and priya.password_hash and priya.is_active
         assert s.query(m.User).count() == 6          # the other demo users were added
     engine.dispose()
+
+
+# ---------------------------------------------------------------- profile: change own password
+@pytest.mark.parametrize("username,old", [("karan", "Karan@123"), ("rahul", "Rahul@123"), ("priya", "Priya@123")])
+def test_every_role_can_change_their_own_password(client, username, old):
+    me = auth_headers(username)
+    r = client.post("/auth/me/password", json={"current_password": "wrong", "new_password": "Another#2026"}, headers=me)
+    assert r.status_code == 400 and "incorrect" in r.json()["detail"]
+    r = client.post("/auth/me/password", json={"current_password": old, "new_password": old}, headers=me)
+    assert r.status_code == 422
+    assert client.post("/auth/me/password", json={"current_password": old, "new_password": "short"},
+                       headers=me).status_code == 422
+    assert client.post("/auth/me/password", json={"current_password": old, "new_password": "Another#2026"},
+                       headers=me).status_code == 204
+    role = {"karan": "employee", "rahul": "owner", "priya": "officer"}[username]
+    assert _login(client, username, old, role).status_code == 401
+    assert _login(client, username, "Another#2026", role).status_code == 200
+    log = client.get("/audit", params={"action": "password_changed"}).json()
+    assert log and "Another#2026" not in str(log)
+
+
+def test_url_ingestion_was_removed(client):
+    assert client.post("/documents/from-url", json={"url": "https://www.rbi.org.in/x"}).status_code in (404, 405)

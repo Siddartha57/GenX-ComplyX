@@ -123,12 +123,6 @@ export const useUpload = () =>
   useInvalidatingMutation((v: { file: File; regulator?: string; title?: string }) =>
     uploadCircular(v.file, { regulator: v.regulator, title: v.title }));
 
-export const useFromUrl = () =>
-  useInvalidatingMutation((v: { url: string; regulator?: string; title?: string }) =>
-    unwrap(api.POST("/documents/from-url", {
-      body: { url: v.url, regulator: v.regulator || null, title: v.title || null },
-    })));
-
 export const useAnalyze = () =>
   useInvalidatingMutation((docId: number) =>
     unwrap(api.POST("/documents/{doc_id}/analyze", { params: { path: { doc_id: docId } } })));
@@ -151,6 +145,13 @@ export const useEscalate = () =>
   useMutation({
     mutationFn: (v: { question: string; note?: string }) =>
       unwrap(api.POST("/qa/escalate", { body: { note: "", ...v } })),
+  });
+
+// ---------------------------------------------------------------- profile (any role)
+export const useChangePassword = () =>
+  useMutation({
+    mutationFn: (body: { current_password: string; new_password: string }) =>
+      unwrap(api.POST("/auth/me/password", { body })),
   });
 
 // ---------------------------------------------------------------- users (officer)

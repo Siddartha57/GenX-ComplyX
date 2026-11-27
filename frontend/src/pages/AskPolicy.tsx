@@ -26,6 +26,7 @@ export default function AskPolicy() {
   const escalate = useEscalate();
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
+  const [hint, setHint] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
   // block body: scrollIntoView returns a Promise in recent Chromium, which must not be returned to React
   useEffect(() => { end.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [messages]);
@@ -34,7 +35,9 @@ export default function AskPolicy() {
 
   const send = (text: string) => {
     const q = text.trim();
-    if (q.length < 5 || ask.isPending) return;
+    if (ask.isPending) return;
+    if (q.length < 5) { setHint("Type a question of at least 5 characters, e.g. “Can I work from home?”"); return; }
+    setHint(null);
     const id = Date.now();
     setMessages((v) => [...v, { id, q }]);
     setInput("");
@@ -94,9 +97,12 @@ export default function AskPolicy() {
             <div ref={end} />
           </div>
           <form className="chat-input" onSubmit={(e) => { e.preventDefault(); send(input); }}>
-            <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Ask about an approved policy…" aria-label="Your question" maxLength={1000} />
-            <button className="primary" type="submit" disabled={input.trim().length < 5 || ask.isPending} aria-label="Send"><Icon name="arrow" /></button>
+            <input value={input} onChange={(e) => { setInput(e.target.value); setHint(null); }} placeholder="Ask about an approved policy…"
+                   aria-label="Your question" maxLength={1000} aria-describedby="ask-hint" />
+            <button className="primary" type="submit" disabled={ask.isPending} aria-label="Send" title={ask.isPending ? "Waiting for the answer…" : "Send"}>
+              {ask.isPending ? <span className="spinner small" /> : <Icon name="arrow" />}</button>
           </form>
+          <p id="ask-hint" className={`ask-hint ${hint ? "show" : ""}`} role="status">{hint ?? ""}</p>
         </section>
         <aside className="suggestions card">
           <span>TRY ASKING</span>

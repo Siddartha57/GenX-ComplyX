@@ -19,7 +19,10 @@ export const NAV: NavItem[] = [
   { to: "/users", label: "Users", icon: "users", roles: ["officer"] },
 ];
 // pages reachable by link but not in the menu
-const EXTRA: NavItem[] = [{ to: "/search", label: "Search", icon: "search", roles: ["officer", "owner"] }];
+const EXTRA: NavItem[] = [
+  { to: "/search", label: "Search", icon: "search", roles: ["officer", "owner"] },
+  { to: "/profile", label: "Profile", icon: "users", roles: ALL },
+];
 
 export function allowed(path: string, role: UserRole) {
   const item = [...NAV, ...EXTRA].sort((a, b) => b.to.length - a.to.length)
@@ -81,9 +84,11 @@ export default function Layout() {
               <Icon name="bell" /><span>{pending} pending review{pending === 1 ? "" : "s"}</span>
             </button>
           )}
-          <div className="user" style={{ marginLeft: role === "employee" ? "auto" : undefined }} data-testid="current-user">
+          <NavLink to="/profile" className={({ isActive }) => `user user-link ${isActive ? "active" : ""}`}
+                   style={{ marginLeft: role === "employee" ? "auto" : undefined }} data-testid="current-user"
+                   title="My profile" aria-label={`My profile (${user?.name ?? ""})`}>
             <Avatar name={user?.name} /><div><strong>{user?.name ?? "—"}</strong><small>{roleLabel[role]}</small></div>
-          </div>
+          </NavLink>
           <button className="secondary sign-out" onClick={() => { logout(); navigate("/login", { replace: true }); }}
                   title="Sign out" aria-label="Sign out"><Icon name="logout" /><span>Sign out</span></button>
         </header>

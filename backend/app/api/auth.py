@@ -1,13 +1,14 @@
 """Login with username + password + the role chosen on the login page; returns a JWT."""
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..db import get_db
-from ..models import User
-from ..schemas import DemoAccount, LoginIn, TokenOut, UserOut
-from ..services.auth import create_access_token, verify_password
+from ..models import ActorType, User
+from ..schemas import DemoAccount, LoginIn, PasswordChangeIn, TokenOut, UserOut
+from ..services import audit
+from ..services.auth import create_access_token, hash_password, verify_password
 from ..services.seed import USERS
 from .deps import ROLE_LABEL, current_user
 
@@ -35,6 +36,22 @@ def login(body: LoginIn, db: Session = Depends(get_db)):
 @router.get("/me", response_model=UserOut)
 def me(user: User = Depends(current_user)):
     return user
+
+
+@router.post("/me/password", status_code=204, response_class=Response,
+             responses={400: {"description": "Current password is wrong"},
+                        422: {"description": "New password too short or same as the current one"}})
+def change_my_password(body: PasswordChangeIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Any logged-in user can change their own password (from the Profile page)."""
+    if not verify_password(body.current_password, user.password_hash):
+        raise HTTPException(status_code=400, detail="Your current password is incorrect")
+    if body.new_password == body.current_password:
+        raise HTTPException(status_code=422, detail="The new password must be different from the current one")
+    user.password_hash = hash_password(body.new_password)
+    audit.log(db, actor_type=ActorType.human, actor_name=user.name, action="password_changed",
+              entity_type="user", entity_code=user.username or user.name)       # never log the password
+    db.commit()
+    return Response(status_code=204)
 
 
 @router.get("/demo-accounts", response_model=list[DemoAccount])

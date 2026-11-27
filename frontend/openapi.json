@@ -1266,48 +1266,6 @@
         "title": "FindingListItem",
         "type": "object"
       },
-      "FromUrlIn": {
-        "properties": {
-          "regulator": {
-            "anyOf": [
-              {
-                "maxLength": 40,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Leave empty to auto-detect",
-            "title": "Regulator"
-          },
-          "title": {
-            "anyOf": [
-              {
-                "maxLength": 300,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Leave empty to auto-detect",
-            "title": "Title"
-          },
-          "url": {
-            "format": "uri",
-            "maxLength": 2083,
-            "minLength": 1,
-            "title": "Url",
-            "type": "string"
-          }
-        },
-        "required": [
-          "url"
-        ],
-        "title": "FromUrlIn",
-        "type": "object"
-      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1510,6 +1468,28 @@
           "plain_summary"
         ],
         "title": "ObligationOut",
+        "type": "object"
+      },
+      "PasswordChangeIn": {
+        "properties": {
+          "current_password": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Current Password",
+            "type": "string"
+          },
+          "new_password": {
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "New Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "current_password",
+          "new_password"
+        ],
+        "title": "PasswordChangeIn",
         "type": "object"
       },
       "PipelineStep": {
@@ -2868,6 +2848,42 @@
         ]
       }
     },
+    "/auth/me/password": {
+      "post": {
+        "description": "Any logged-in user can change their own password (from the Profile page).",
+        "operationId": "change_my_password_auth_me_password_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordChangeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Current password is wrong"
+          },
+          "422": {
+            "description": "New password too short or same as the current one"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change My Password",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/controls": {
       "get": {
         "operationId": "list_controls_controls_get",
@@ -3030,48 +3046,6 @@
           }
         ],
         "summary": "List Documents",
-        "tags": [
-          "documents"
-        ]
-      }
-    },
-    "/documents/from-url": {
-      "post": {
-        "operationId": "ingest_from_url_documents_from_url_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FromUrlIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DocumentDetail"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "409": {
-            "description": "Circular already ingested"
-          },
-          "422": {
-            "description": "Unreadable or blocked URL"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Ingest From Url",
         "tags": [
           "documents"
         ]

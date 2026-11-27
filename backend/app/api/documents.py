@@ -11,7 +11,7 @@ from ..agents.ingestion import IngestionError
 from ..config import get_settings
 from ..db import get_db
 from ..models import Document, Obligation, ReviewStatus, SourceType, User
-from ..schemas import DocumentDetail, DocumentOut, FromUrlIn, ObligationOut, PipelineStepOut
+from ..schemas import DocumentDetail, DocumentOut, ObligationOut, PipelineStepOut
 from ..services.documents import DuplicateDocument, store_document
 from .deps import officer_only, staff
 from .paging import Page
@@ -75,21 +75,6 @@ def upload_pdf(
         doc = store_document(db, parsed, source_type=SourceType.pdf, source=file.filename or "upload.pdf",
                              raw_pdf=data, regulator=regulator or None, title=title or None,
                              ref_no=ref_no or None, issue_date=issue_date)
-    except IngestionError as e:
-        raise HTTPException(status_code=422, detail=str(e))
-    except DuplicateDocument as e:
-        return _duplicate_response(e)
-    return _detail(_load(db, doc.id))
-
-
-@router.post("/from-url", response_model=DocumentDetail, status_code=201,
-             responses={409: {"description": "Circular already ingested"}, 422: {"description": "Unreadable or blocked URL"}})
-def ingest_from_url(body: FromUrlIn, db: Session = Depends(get_db), _: User = Depends(officer_only)):
-    url = str(body.url)
-    try:
-        parsed = ingestion.fetch_url(url)
-        doc = store_document(db, parsed, source_type=SourceType.url, source=url,
-                             regulator=body.regulator or None, title=body.title or None)
     except IngestionError as e:
         raise HTTPException(status_code=422, detail=str(e))
     except DuplicateDocument as e:

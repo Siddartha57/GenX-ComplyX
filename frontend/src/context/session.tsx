@@ -19,6 +19,7 @@ type Session = {
   login: (username: string, password: string, role: UserRole) => Promise<User>;
   logout: (message?: string) => void;
   notice: string | null;        // why we were logged out (shown on the login page)
+  expiresAt: string | null;     // when the current login ends
 };
 
 const Ctx = createContext<Session | null>(null);
@@ -74,8 +75,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Session>(() => ({
     user, role: user?.role ?? "employee", isOfficer: user?.role === "officer", isStaff,
-    users, owners: users.filter((u) => u.role === "owner"), login, logout, notice,
-  }), [user, isStaff, users, login, logout, notice]);
+    users, owners: users.filter((u) => u.role === "owner"), login, logout, notice, expiresAt: auth?.expiresAt ?? null,
+  }), [user, isStaff, users, login, logout, notice, auth?.expiresAt]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

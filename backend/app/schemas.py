@@ -2,7 +2,7 @@
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl
+from pydantic import BaseModel, ConfigDict, Field
 
 from .models import (
     ActionStatus,
@@ -44,6 +44,11 @@ class TokenOut(BaseModel):
     token_type: Literal["bearer"] = "bearer"
     expires_at: datetime
     user: UserOut
+
+
+class PasswordChangeIn(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=128)
+    new_password: str = Field(..., min_length=8, max_length=128)
 
 
 class DemoAccount(BaseModel):
@@ -112,12 +117,6 @@ class SeedResult(BaseModel):
 
 
 # ---------------------------------------------------------------- documents
-class FromUrlIn(BaseModel):
-    url: HttpUrl
-    regulator: str | None = Field(None, max_length=40, description="Leave empty to auto-detect")
-    title: str | None = Field(None, max_length=300, description="Leave empty to auto-detect")
-
-
 class ClauseOut(ORMModel):
     id: int
     clause_ref: str

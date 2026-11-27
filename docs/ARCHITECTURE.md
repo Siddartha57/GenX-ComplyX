@@ -18,7 +18,7 @@ Technical reference for people working on the code. To install and run the app, 
    │                                                                                 │
    │   ① Ingestion ──► ② Obligation  ──► ③ Mapping & Gap ──► ④ Drafting ──► Review   │
    │     agent           extraction       agent               agent        queue     │
-   │   (pypdf/bs4,       agent (LLM)      (LLM + policy &     (LLM)        (human)   │
+   │   (pypdf,           agent (LLM)      (LLM + policy &     (LLM)        (human)   │
    │    no LLM)            │              control register)                         │
    │                       ▼                                                         │
    │              Citation verifier (code: quote ⊂ clause text?)                     │
@@ -40,22 +40,23 @@ Technical reference for people working on the code. To install and run the app, 
 |-------|--------|-----|
 | Backend | Python 3.11+, FastAPI, Uvicorn, Pydantic v2 | Fast to build, auto docs at `/docs` |
 | Database | SQLite via SQLAlchemy 2 | Zero setup, single file; switch to Postgres via `DATABASE_URL` |
-| Parsing | `pypdf`, `httpx`, `beautifulsoup4`, `openpyxl` | PDFs, regulator web pages, the control register `.xlsx` |
+| Parsing | `pypdf`, `openpyxl` | Circular PDFs, the control register `.xlsx` |
 | AI | Anthropic Claude (`claude-opus-5-5`) via the official `anthropic` SDK, structured outputs | Reliable, schema-validated JSON |
 | Frontend | React 19, Vite, TypeScript 5, Tailwind v4, React Router, TanStack Query, dnd-kit | Visual design from the Figma Make prototype |
 | API contract | `openapi-typescript` + `openapi-fetch` | Frontend types generated from the backend |
 | Login | Username + password, PBKDF2-SHA256 hashes (Python standard library), JWT access tokens via `PyJWT` | One small dependency; no auth server needed |
-| Tests | `pytest` (123 backend tests), Playwright (33 browser tests) | Run without an API key (mock mode) |
+| Tests | `pytest` (121 backend tests), Playwright (36 browser tests) | Run without an API key (mock mode) |
 
 Deliberately left out: vector DB, agent frameworks, Docker, and external identity providers (SSO/OAuth). None of them are needed at demo scale.
 
 ## 3. Agent pipeline
 
-1. **Ingestion agent** (no LLM): turns a PDF or web page into numbered clauses (`1.`, `4.2`, `Section 8(6)`, `(a)` → `3(a)`). It also:
+1. **Ingestion agent** (no LLM): turns a circular PDF into numbered clauses (`1.`, `4.2`, `Section 8(6)`, `(a)` → `3(a)`). It also:
    - strips running headers/footers, page numbers, and everything after the letter's closing ("Yours faithfully": signature, footnotes, site menus);
    - detects the title, regulator, reference number (`RBI/2025-26/54`) and date, including the "Madam/Sir, <subject>" letter layout;
-   - rejects scanned PDFs, files over 20 MB and duplicates;
-   - refuses internal or private URLs, re-checking every redirect.
+   - rejects scanned PDFs, files over 20 MB and duplicates.
+
+   Circulars are uploaded as PDF files only; ingesting from a web link was removed to keep the app simple and avoid fetching arbitrary URLs from the server.
 2. **Obligation extraction agent** (LLM): returns obligations with `clause_ref`, verbatim `quote`, `requirement`, `actor`, `deadline_text`, `due_date`, `confidence` and a plain-language summary, plus a summary of the whole circular.
 3. **Citation verifier** (code): the quote must appear in the cited clause, ignoring case, whitespace and typographic quotes, and be at least 12 characters long.
    - A real quote cited against the wrong clause is re-pointed to the right clause, and the correction is logged.
@@ -136,11 +137,11 @@ Defined in [backend/app/models.py](../backend/app/models.py). Tables are created
 | Endpoints | Officer | Owner | Employee |
 |-----------|:-:|:-:|:-:|
 | `POST /auth/login`, `GET /auth/demo-accounts`, `GET /health` | public | public | public |
-| `GET /auth/me`, `POST /qa`, `POST /qa/escalate` | ✓ | ✓ | ✓ |
+| `GET /auth/me`, `POST /auth/me/password`, `POST /qa`, `POST /qa/escalate` | ✓ | ✓ | ✓ |
 | Read: `/dashboard`, `/documents*`, `/findings*`, `/policies*`, `/controls`, `/audit*`, `GET /users` | ✓ | ✓ | — |
 | `GET /actions` | all | **own only** | — |
 | `PATCH /actions/{id}` | any | own only | — |
-| `POST /seed`, upload / from-url / analyse, `POST /findings/{id}/review`, `POST/PATCH /users` | ✓ | — | — |
+| `POST /seed`, upload / analyse, `POST /findings/{id}/review`, `POST/PATCH /users` | ✓ | — | — |
 
 **Demo accounts** are defined in `USERS` in [services/seed.py](../backend/app/services/seed.py) and created on start-up if missing. Existing accounts keep their password, role and department, so changes made by an officer aren't overwritten. `SHOW_DEMO_ACCOUNTS=false` hides them from the login page.
 
@@ -161,12 +162,12 @@ Interactive docs at http://localhost:8000/docs.
 |--------|------|---------|
 | POST | `/auth/login` | `{username, password, role}` → JWT access token + user. 401 wrong credentials, 403 wrong role or deactivated |
 | GET | `/auth/me`, `/auth/demo-accounts` | Current user / demo logins for the login page |
+| POST | `/auth/me/password` | `{current_password, new_password}` - change your own password (any role); 400 if the current one is wrong |
 | GET / POST / PATCH | `/users`, `/users/{id}` | List (`include_inactive`) / create / change role, department, active, password (officer) |
 | POST | `/seed` | Load the policy handbook and control register (safe to repeat) |
 | GET | `/policies`, `/controls` | Reference data |
 | GET | `/policies/{code}/traceability` | Regulatory clauses mapped to each section of a policy |
 | POST | `/documents/upload` | Upload a circular PDF (multipart). 409 duplicate, 422 unreadable or scanned |
-| POST | `/documents/from-url` | Ingest from a regulator URL (internal addresses refused) |
 | GET | `/documents`, `/documents/{id}` | List (paged) / detail with clauses, obligations and pipeline |
 | POST | `/documents/{id}/analyze` | Start the agent pipeline (202); 409 if running or already reviewed |
 | GET | `/documents/{id}/pipeline`, `/documents/{id}/file` | Live step status / original PDF |

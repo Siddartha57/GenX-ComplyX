@@ -11,7 +11,7 @@ failOnConsoleErrors();
 const PAGES = [
   ["/", "dashboard"], ["/ingest", "ingest"], ["/circulars", "circulars"], ["/circulars/1", "circular-detail"],
   ["/review", "review"], ["/actions", "actions"], ["/policies", "policies"], ["/audit", "audit"], ["/ask", "ask"],
-  ["/users", "users"],
+  ["/users", "users"], ["/profile", "profile"],
 ] as const;
 
 test("mobile: login page fits the screen and the role slider works", async ({ page }) => {

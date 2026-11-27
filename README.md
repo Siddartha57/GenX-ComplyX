@@ -1,6 +1,6 @@
 # ComplyX — AI Regulatory Change & Compliance Copilot
 
-ComplyX helps compliance teams at regulated Indian companies keep up with new regulations. You give it a circular from **RBI, SEBI, IRDAI or MeitY (DPDP Act 2023)** as a PDF or a web link, and it:
+ComplyX helps compliance teams at regulated Indian companies keep up with new regulations. You give it a circular from **RBI, SEBI, IRDAI or MeitY (DPDP Act 2023)** as a PDF, and it:
 
 1. **Reads the circular** and splits it into numbered clauses.
 2. **Extracts every obligation**: what must be done, by whom, and by when. Each one quotes the exact clause it comes from, and that quote is checked automatically.
@@ -120,7 +120,7 @@ cd ..
 pytest -q
 ```
 
-You should see **`123 passed`**. This runs the backend test suite in demo mode and takes about 30 seconds. With the virtual environment active, this command is the same on every system.
+You should see **`121 passed`**. This runs the backend test suite in demo mode and takes about 30 seconds. With the virtual environment active, this command is the same on every system.
 
 ### Step 5 — Start the backend (Terminal 1)
 
@@ -174,6 +174,7 @@ These demo accounts are created automatically the first time the backend starts.
 
 - **The menu shows only what your role can use.** Opening another page's address takes you back to your role's home page, and the backend refuses the request anyway.
 - **A login lasts 8 hours** and survives a page refresh. Use **Sign out** (top right) to switch users.
+- **Your profile:** click your name or picture at the top right. Every role gets a profile page showing their details, what their role can do and a summary of their own work. You can also **change your password** there.
 - **Officers manage users** in **Users** (in the menu): add a person with a role and a starting password, change someone's role or department, reset a password, or deactivate an account. Changing a role or deactivating an account signs that person out at once. Every change is written to the audit trail, without the password.
 
 > These passwords are for a local demo. Before putting ComplyX anywhere other people can reach it, set your own `JWT_SECRET`, set `SHOW_DEMO_ACCOUNTS=false`, and change the demo passwords in **Users**.
@@ -205,7 +206,7 @@ Sign in as the **Compliance Officer** (`priya` / `Priya@123`). Steps 4 and 8 sho
 7. **Policies & Controls** → open a policy to see which regulatory clauses depend on it.
 8. **Ask Policy** → sign out, sign in as the **Employee** (`karan` / `Karan@123`) and ask *"Can we store customer data in Google Sheets?"* The answer is **No**, with links to the policy sections. Ask something no policy covers and click **Raise to Compliance**.
 
-You can also ingest a **real circular from a regulator website**: in Ingest Circulars, choose **From regulator URL** and paste a circular link from rbi.org.in, sebi.gov.in and so on.
+You can also ingest a **real circular**: download its PDF from the regulator's website (rbi.org.in, sebi.gov.in and so on) and upload it the same way.
 
 ---
 
@@ -279,7 +280,7 @@ The left sidebar shows which mode is active (`AI: mock` or `AI: claude`). Each a
 
 Backend tests (no API key needed):
 ```bash
-pytest -q                              # expect: 123 passed
+pytest -q                              # expect: 121 passed
 ```
 
 Frontend type-check and production build:
@@ -292,7 +293,7 @@ Browser tests: the whole workflow clicked through in a real Chrome, on desktop a
 ```bash
 cd frontend
 npx playwright install chromium        # first time only (downloads a test browser)
-npm run test:e2e                       # expect: 33 passed
+npm run test:e2e                       # expect: 36 passed
 ```
 
 The browser tests start their own servers on ports 8001 and 5174 with a **temporary** database. They never touch your data, and they can run while your own copy of the app is open.
@@ -348,7 +349,7 @@ Once the backend is running, interactive API documentation is at http://localhos
 
 - **Circulars**: the 4 PDFs in `data/circulars/` are short **sample excerpts written for this demo**. They follow the themes of real regulations (RBI KYC, RBI and SEBI cyber security, the DPDP Act 2023) and every page is marked **"SAMPLE — not an official regulatory document"**.
 - **Company**: Acme FinServ Ltd. and all its people, policies and controls are **fictional**.
-- **Real circulars**: to try one, upload the official PDF or paste its link from the regulator's website. The process is the same.
+- **Real circulars**: to try one, download the official PDF from the regulator's website and upload it. The process is the same.
 
 ## Limitations
 

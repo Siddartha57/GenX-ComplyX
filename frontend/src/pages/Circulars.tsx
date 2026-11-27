@@ -45,7 +45,7 @@ export default function Circulars() {
         {docs.isPending ? <Loading /> : docs.isError ? <div style={{ padding: 14 }}><ErrorBox error={docs.error} onRetry={() => docs.refetch()} /></div> :
           docs.data.total === 0 ? (
             <Empty icon="↑" title={q || regulator ? "No circulars match" : "No circulars yet"}
-                   text={q || regulator ? "Try a different search or filter." : "Ingest a circular PDF or regulator URL to get started."}>
+                   text={q || regulator ? "Try a different search or filter." : "Upload a circular PDF to get started."}>
               {isOfficer && !q && !regulator && <button className="primary" onClick={() => navigate("/ingest")}>Ingest circular</button>}
             </Empty>
           ) : (

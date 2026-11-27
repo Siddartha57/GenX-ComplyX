@@ -44,10 +44,7 @@ test("duplicate and invalid uploads are explained to the user", async ({ page })
   await page.getByTestId("file-input").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
   await expect(page.getByText("PDF files only")).toBeVisible();
 
-  await page.getByRole("tab", { name: "From regulator URL" }).click();
-  await page.getByPlaceholder(/https:\/\/www.rbi.org.in/).fill("http://127.0.0.1/internal");
-  await page.getByRole("button", { name: /Fetch & analyse/ }).click();
-  await expect(page.getByText(/internal network address/)).toBeVisible();
+  await expect(page.getByText("From regulator URL")).toHaveCount(0);     // URL ingestion was removed
 });
 
 test("circulars: list, search, open detail, jump from obligation to source clause", async ({ page }) => {
@@ -227,6 +224,10 @@ test("employee: only the policy assistant, grounded answers, escalation", async 
   await switchUser(page, "karan");
   await expect(page).toHaveURL(/\/ask$/);
   await expect(page.locator("nav a")).toHaveCount(1);
+  await page.getByLabel("Your question").fill("hi");
+  await page.getByRole("button", { name: "Send" }).click();                 // too short: explained, not ignored
+  await expect(page.locator(".ask-hint")).toContainText("at least 5 characters");
+  await page.getByLabel("Your question").fill("");
   await page.getByRole("button", { name: "Can we store customer data in Google Sheets?" }).click();
   const answer = page.locator(".ai-msg").last();
   await expect(answer.locator(".pill").first()).toHaveText("No");

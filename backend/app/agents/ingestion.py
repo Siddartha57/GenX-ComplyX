@@ -1,24 +1,18 @@
-"""Ingestion agent (no LLM): PDF / web page  ->  clean text  ->  numbered clauses.
+"""Ingestion agent (no LLM): PDF  ->  clean text  ->  numbered clauses.
 
 Clauses are the unit of citation: every obligation the AI extracts later must point
 at one of these clause_refs and quote its text verbatim.
 """
 import io
-import ipaddress
 import re
-import socket
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from urllib.parse import urlparse
 
-import httpx
-from bs4 import BeautifulSoup
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
 MAX_BYTES = 20 * 1024 * 1024  # 20 MB
-USER_AGENT = "ComplyX-Ingestion/1.0 (regulatory circular reader)"
 
 SAMPLE_BANNER = re.compile(r"SAMPLE\s*-\s*NOT AN OFFICIAL", re.I)
 PAGE_FOOTER = re.compile(r"(^\s*\d{1,4}\s*$)|(\bpage\s+\d+(\s+of\s+\d+)?\s*$)", re.I)
@@ -87,28 +81,6 @@ def pdf_to_pages(data: bytes) -> list[str]:
     if not "".join(pages).strip():
         raise IngestionError("Could not parse PDF - no text layer found (scanned image detected). OCR is not supported.")
     return pages
-
-
-_BLOCK_TAGS = ["p", "div", "li", "tr", "td", "th", "table", "section", "article", "ul", "ol",
-               "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "dd", "dt"]
-
-
-def html_to_text(html: str) -> str:
-    soup = BeautifulSoup(html, "html.parser")
-    # Note: never strip <form> - ASP.NET regulator sites (e.g. rbi.org.in) wrap the whole page in one.
-    for tag in soup(["script", "style", "noscript", "nav", "header", "footer", "aside", "select", "button"]):
-        tag.decompose()
-    root = soup.find("main") or soup.find("article") or soup.body or soup
-    # Break lines only at block elements, so inline links/dates/footnote marks stay in their sentence.
-    for br in root.find_all("br"):
-        br.replace_with("\n")
-    for tag in root.find_all(_BLOCK_TAGS):
-        tag.insert_before("\n")
-        tag.insert_after("\n")
-    text = "\n".join(" ".join(line.split()) for line in root.get_text().splitlines())
-    if not text.strip():
-        raise IngestionError("Web page contains no readable text")
-    return text
 
 
 def _strip_repeated_lines(pages: list[str]) -> list[str]:
@@ -307,60 +279,3 @@ def parse_text(text: str, page_count: int = 1) -> ParsedDocument:
 def parse_pdf(data: bytes) -> ParsedDocument:
     pages = _strip_repeated_lines(pdf_to_pages(data))
     return parse_text("\n".join(pages), page_count=len(pages))
-
-
-def parse_html(html: str) -> ParsedDocument:
-    return parse_text(html_to_text(html))
-
-
-# ---------------------------------------------------------------- URL fetching
-def _resolve(host: str) -> list[str]:
-    try:
-        return [info[4][0] for info in socket.getaddrinfo(host, None)]
-    except socket.gaierror as e:
-        raise IngestionError(f"Could not resolve host '{host}'") from e
-
-
-def check_public_url(url: str) -> None:
-    """Block non-HTTP schemes and internal addresses (SSRF protection)."""
-    parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        raise IngestionError("URL must start with http:// or https://")
-    for addr in _resolve(parsed.hostname):
-        ip = ipaddress.ip_address(addr.split("%")[0])
-        if not ip.is_global or ip.is_multicast:  # private, loopback, link-local, reserved, CGNAT ...
-            raise IngestionError("URL points to an internal network address, which is not allowed")
-
-
-def fetch_url(url: str, client: httpx.Client | None = None) -> ParsedDocument:
-    """Download a regulator page or PDF and parse it."""
-    own_client = client is None
-    client = client or httpx.Client(timeout=30, follow_redirects=False, headers={"User-Agent": USER_AGENT})
-    try:
-        current = url
-        for _ in range(5):  # follow redirects manually so every hop passes the SSRF check
-            check_public_url(current)
-            resp = client.get(current)
-            if resp.is_redirect and "location" in resp.headers:
-                current = str(resp.url.join(resp.headers["location"]))
-                continue
-            break
-        else:
-            raise IngestionError("Too many redirects")
-        if resp.status_code >= 400:
-            raise IngestionError(f"Regulator site returned HTTP {resp.status_code}")
-        data = resp.content
-        if len(data) > MAX_BYTES:
-            raise IngestionError("Downloaded file is larger than 20 MB")
-    except httpx.HTTPError as e:
-        raise IngestionError(f"Could not fetch URL: {e}") from e
-    finally:
-        if own_client:
-            client.close()
-
-    ctype = resp.headers.get("content-type", "").lower()
-    if "pdf" in ctype or data.startswith(b"%PDF"):
-        return parse_pdf(data)
-    if "html" in ctype or "text" in ctype or data.lstrip()[:1] == b"<":
-        return parse_html(resp.text)
-    raise IngestionError(f"Unsupported content type: {ctype or 'unknown'}")

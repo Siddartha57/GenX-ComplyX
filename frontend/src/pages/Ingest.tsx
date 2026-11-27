@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { ApiError, type DocumentDetail } from "@/api/client";
-import { useAnalyze, useFromUrl, usePipeline, useUpload } from "@/api/hooks";
+import { useAnalyze, usePipeline, useUpload } from "@/api/hooks";
 import PipelineSteps from "@/components/PipelineSteps";
 import { pipelineState } from "@/lib/pipeline";
 import { Icon, PageHead, Pill } from "@/components/ui";
@@ -27,22 +27,19 @@ function problemFrom(e: unknown): Problem {
 export default function Ingest() {
   const navigate = useNavigate();
   const notify = useToast();
-  const [tab, setTab] = useState<"upload" | "url">("upload");
   const [file, setFile] = useState<File | null>(null);
   const [drag, setDrag] = useState(false);
   const [regulator, setRegulator] = useState("");
   const [title, setTitle] = useState("");
-  const [url, setUrl] = useState("");
   const [doc, setDoc] = useState<DocumentDetail | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const input = useRef<HTMLInputElement>(null);
 
   const upload = useUpload();
-  const fromUrl = useFromUrl();
   const analyze = useAnalyze();
   const pipeline = usePipeline(doc?.id ?? null);
   const state = pipelineState(pipeline.data);
-  const busy = upload.isPending || fromUrl.isPending || analyze.isPending;
+  const busy = upload.isPending || analyze.isPending;
 
   useEffect(() => {
     if (doc && state.done) notify("Analysis complete — findings are ready for officer review.");
@@ -60,12 +57,6 @@ export default function Ingest() {
     upload.mutate({ file, regulator: regulator || undefined, title: title || undefined },
       { onSuccess: start, onError: (e) => setProblem(problemFrom(e)) });
   };
-  const submitUrl = () => {
-    setProblem(null);
-    if (!/^https?:\/\//i.test(url.trim())) { setProblem({ title: "Enter a valid URL", detail: "The address must start with http:// or https://" }); return; }
-    fromUrl.mutate({ url: url.trim(), regulator: regulator || undefined, title: title || undefined },
-      { onSuccess: start, onError: (e) => setProblem(problemFrom(e)) });
-  };
 
   const pick = (f: File | undefined) => {
     if (!f) return;
@@ -75,7 +66,7 @@ export default function Ingest() {
   };
   const onDrop = (e: DragEvent) => { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files[0]); };
 
-  const reset = () => { setDoc(null); setFile(null); setProblem(null); setUrl(""); setTitle(""); };
+  const reset = () => { setDoc(null); setFile(null); setProblem(null); setTitle(""); };
 
   return (
     <>
@@ -84,10 +75,7 @@ export default function Ingest() {
 
       {!doc ? (
         <section className="card ingest-card">
-          <div className="tabs" role="tablist">
-            <button role="tab" aria-selected={tab === "upload"} className={tab === "upload" ? "active" : ""} onClick={() => setTab("upload")}><Icon name="upload" /> Upload PDF</button>
-            <button role="tab" aria-selected={tab === "url"} className={tab === "url" ? "active" : ""} onClick={() => setTab("url")}><Icon name="link" /> From regulator URL</button>
-          </div>
+          <div className="tabs"><span className="tab-title"><Icon name="upload" /> Upload PDF</span></div>
           <div className="form-area">
             <label>Regulator
               <select value={regulator} onChange={(e) => setRegulator(e.target.value)}>
@@ -98,8 +86,7 @@ export default function Ingest() {
             <label>Circular title
               <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Leave empty to detect from the document" maxLength={300} />
             </label>
-            {tab === "upload" ? (
-              <>
+            <>
                 <input ref={input} className="file-input" type="file" accept="application/pdf,.pdf"
                        onChange={(e) => pick(e.target.files?.[0])} data-testid="file-input" />
                 <button type="button" className={`dropzone ${drag ? "drag" : ""}`} onClick={() => input.current?.click()}
@@ -112,19 +99,7 @@ export default function Ingest() {
                 <button className="primary wide" onClick={submitFile} disabled={busy}>
                   {busy ? <><span className="spinner small" /> Uploading…</> : file ? <>Upload &amp; analyse <Icon name="arrow" /></> : "Choose a PDF"}
                 </button>
-              </>
-            ) : (
-              <>
-                <label className="wide">Regulator URL
-                  <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=…"
-                         onKeyDown={(e) => e.key === "Enter" && submitUrl()} />
-                </label>
-                <div className="callout"><Icon name="shield" /><span>ComplyX records the source URL for auditability. PDF and HTML circulars are supported; internal network addresses are blocked.</span></div>
-                <button className="primary wide" onClick={submitUrl} disabled={busy || !url.trim()}>
-                  {busy ? <><span className="spinner small" /> Fetching…</> : <>Fetch &amp; analyse <Icon name="arrow" /></>}
-                </button>
-              </>
-            )}
+            </>
           </div>
         </section>
       ) : (
