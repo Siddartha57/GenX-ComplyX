@@ -132,7 +132,8 @@ GenX-ComplyX/
 │       ├── models.py            # SQLAlchemy tables
 │       ├── schemas.py           # Pydantic request/response + LLM output schemas
 │       ├── api/
-│       │   ├── reference.py     # /seed, /users, /policies, /controls
+│       │   ├── reference.py     # /seed, /users, /policies (+ traceability), /controls
+│       │   ├── serializers.py   # DB rows → API shapes (shared)
 │       │   ├── documents.py     # upload, ingest URL, list, analyse
 │       │   ├── findings.py      # list findings, review (approve/edit/reject)
 │       │   ├── actions.py       # list/update action items
@@ -155,6 +156,7 @@ GenX-ComplyX/
 │           ├── audit.py         # write audit entries
 │           ├── codes.py         # readable codes: DOC-001, OBL-007, F-012, ACT-004 (+ write lock)
 │           ├── severity.py      # severity rubric enforced in code
+│           ├── review.py        # officer decisions + action status rules
 │           ├── documents.py     # store an ingested circular (+ duplicate detection)
 │           └── seed.py          # load policy handbook + control register
 ├── frontend/                    # React + Vite app (built in Phase 8)
@@ -220,13 +222,39 @@ Interactive docs: `http://localhost:8000/docs`
 | GET | `/documents/{id}/pipeline` | Status of each agent step (polled by the progress strip) |
 | GET | `/documents/{id}/file` | Download the original uploaded PDF |
 | POST | `/documents/{id}/analyze` | Start extraction → citation check → mapping → drafting in the background (202). 409 if already running or already reviewed. |
-| GET | `/findings` | Filter by `review_status`, `severity`, `document_id` |
-| POST | `/findings/{id}/review` | `{decision: approve|edit|reject, reviewer, comment, edits?}` |
-| GET | `/actions` | Filter by `owner`, `status` |
-| PATCH | `/actions/{id}` | Update status (writes to the audit log) |
-| GET | `/dashboard` | Counts by status/severity, overdue items, items due in the next 30 days |
-| GET | `/audit` | Audit trail (filter by entity) |
-| POST | `/qa` | `{question}` → answer citing approved policy sections only |
+| GET | `/policies/{code}/traceability` | Which regulatory clauses map to each section of a policy (reverse traceability) |
+| GET | `/findings` | Review queue: filter by `review_status`, `severity`, `coverage`, `regulator`, `document_id`. Pending first, then most severe, then earliest due. |
+| GET | `/findings/{id}` | Review panel: source clause text, obligation, mapped policies and controls, gap rationale, draft actions with redline, AI's original output |
+| POST | `/findings/{id}/review` | `{decision: approve / edit / reject, reviewer_id, comment, edits?}` (see the review rules below) |
+| GET | `/actions` | Owners' tasks: filter by `owner_id`, `status`. Drafts are hidden unless `include_drafts=true`. |
+| PATCH | `/actions/{id}` | `{status: open / in_progress / done, actor_id, comment}`. Owner or officer only. |
+| GET | `/dashboard` | KPIs, counts by severity/coverage/regulator, upcoming deadlines, recent circulars |
+| GET | `/audit` | Audit trail, newest first. Filter by `entity_code`, `entity_type`, `actor_type`, `action`, `date_from`, `date_to`. |
+| GET | `/audit/export.csv` | Same filters, as a CSV download that opens correctly in Excel |
+| POST | `/qa` | `{question, user_id?}` → answer from **approved** policies only, with citations. Returns `not_covered` when nothing applies. |
+| POST | `/qa/escalate` | "Raise to Compliance": records an unanswered question in the audit trail |
+
+### Review rules (enforced by the API)
+
+| Decision | Who | Effect |
+|---|---|---|
+| **Approve** | officer only | finding `approved`; its draft actions become `open` and appear in the owners' task lists |
+| **Edit & Approve** | officer only | the officer's changes (coverage, severity, rationale; action owner, title, due date, policy text) are applied and logged with exact before/after values; finding `edited`; actions `open` |
+| **Reject** | officer only, **comment required** | finding `rejected`; its draft actions `cancelled` |
+
+- A decision is final: reviewing a finding that has already been reviewed returns 409.
+- Invalid edits are rejected as a whole and nothing is half-applied. That includes a non-owner as assignee, an action belonging to a different finding, or an "edit" that changes nothing.
+- Action status can only be changed by the action's owner or an officer, via `open` ⇄ `in_progress` → `done`, and `done` → `in_progress` to re-open. Draft and cancelled actions are locked.
+
+### Dashboard definitions
+
+| KPI | Meaning |
+|---|---|
+| Open obligations | Findings that are not rejected, not "covered", and still have unfinished work |
+| Pending review | Findings awaiting the compliance officer |
+| Critical gaps | Open obligations with severity critical |
+| Overdue actions | Open or in-progress actions past their due date |
+| Due in next 30 days | Open obligations whose next deadline is 0–30 days away |
 
 ---
 

@@ -25,7 +25,7 @@ _RELATIVE = re.compile(r"within (\d+) days from the date of this circular", re.I
 
 
 def run(task: str, **kwargs) -> dict:
-    handlers = {"extraction": extraction, "mapping": mapping, "drafting": drafting}
+    handlers = {"extraction": extraction, "mapping": mapping, "drafting": drafting, "qa": qa}
     if task not in handlers:
         raise ValueError(f"No mock for task '{task}'")
     return handlers[task](**kwargs)
@@ -233,3 +233,49 @@ def drafting(findings: list[dict]) -> dict:
             "due_date": f["due_date"],
         })
     return {"actions": actions}
+
+
+# ---------------------------------------------------------------- policy Q&A
+_SYNONYMS = {"sheet": "spreadsheet", "excel": "spreadsheet", "gsheet": "spreadsheet", "drive": "drive",
+             "chatgpt": "generative", "gpt": "generative", "app": "application", "saas": "saas",
+             "keep": "store", "save": "store", "upload": "store", "store": "store", "stored": "store",
+             "storing": "store", "kept": "store", "saved": "store", "breach": "breach",
+             "leak": "breach", "vendor": "vendor", "supplier": "vendor", "share": "access"}
+_PROHIBIT = re.compile(r"\b(prohibited|must not|may only|not permitted|shall not)\b", re.I)
+_YES_NO_Q = re.compile(r"^\s*(can|may|could|is it (ok|okay|allowed)|are we allowed|am i allowed|should)\b", re.I)
+_POLICY_CODE = re.compile(r"\b([A-Z]+-POL-\d+)\b")
+
+
+def _q_tokens(text: str) -> set[str]:
+    return {_SYNONYMS.get(t, t) for t in _tokens(text)}
+
+
+def qa(question: str, policies: list[dict]) -> dict:
+    q = _q_tokens(question)
+    def score(p):  # share of the question's words the section covers (+ small similarity tie-break)
+        t = _q_tokens(f"{p['title']} {p['section_title']} {p['text']}")
+        return (len(q & t) / len(q) if q else 0) * 0.5 + _score(q, t) * 0.5
+    ranked = sorted(policies, key=score, reverse=True)
+    if not ranked or score(ranked[0]) < 0.12:
+        return {"answer": "", "answer_type": "not_covered", "citations": [], "confidence": 0.0}
+
+    best = ranked[0]
+    cited = [best]
+    for code in _POLICY_CODE.findall(best["text"]):          # follow "...approved under TPR-POL-04"
+        refs = [p for p in ranked if p["ref"].startswith(code + " ")]
+        if refs and refs[0] not in cited:
+            cited.append(refs[0])
+
+    sentences = [s for s in re.split(r"(?<=[.])\s+", best["text"]) if s]
+    relevant = sorted(sentences, key=lambda s: _score(q, _q_tokens(s)), reverse=True)[:2]
+    prohibition = next((s for s in sentences if _PROHIBIT.search(s)), None)
+    if prohibition and prohibition not in relevant:   # a prohibition always matters for "can we...?"
+        relevant.append(prohibition)
+    relevant.sort(key=sentences.index)
+    if _YES_NO_Q.search(question):
+        verdict, kind = ("No.", "no") if prohibition else ("It depends.", "depends")
+    else:
+        verdict, kind = "", "info"
+    answer = f"{verdict} {' '.join(relevant)} ({', '.join(p['ref'] for p in cited)})".strip()
+    return {"answer": answer, "answer_type": kind, "citations": [p["ref"] for p in cited],
+            "confidence": 0.7}

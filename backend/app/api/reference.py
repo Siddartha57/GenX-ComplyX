@@ -7,8 +7,18 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..config import get_settings
 from ..db import get_db
-from ..models import Control, FindingLink, LinkTarget, Policy, User, UserRole
-from ..schemas import ControlOut, PolicyOut, PolicySectionOut, SeedResult, UserOut
+from ..models import Control, Finding, FindingLink, LinkTarget, Obligation, Policy, User, UserRole
+from ..schemas import (
+    ControlOut,
+    DocumentBrief,
+    PolicyOut,
+    PolicySectionOut,
+    SeedResult,
+    TraceabilityOut,
+    TraceItem,
+    TraceSection,
+    UserOut,
+)
 from ..services.seed import SeedError, seed_all
 
 router = APIRouter(tags=["reference data"])
@@ -62,6 +72,27 @@ def list_policies(db: Session = Depends(get_db)):
             linked_findings=sum(s.linked_findings for s in secs), sections=secs,
         ))
     return out
+
+
+@router.get("/policies/{code}/traceability", response_model=TraceabilityOut)
+def policy_traceability(code: str, db: Session = Depends(get_db)):
+    """Reverse traceability: which regulatory clauses map to each section of a policy."""
+    sections = db.scalars(select(Policy).where(Policy.code == code).order_by(Policy.id)).all()
+    if not sections:
+        raise HTTPException(status_code=404, detail="Policy not found")
+    out = []
+    for s in sections:
+        finding_ids = db.scalars(select(FindingLink.finding_id).where(
+            FindingLink.target_type == LinkTarget.policy, FindingLink.target_id == s.id)).all()
+        findings = db.scalars(select(Finding).where(Finding.id.in_(finding_ids)).options(
+            selectinload(Finding.obligation).selectinload(Obligation.document)).order_by(Finding.id)).all()
+        out.append(TraceSection(section_ref=s.section_ref, section_title=s.section_title, findings=[
+            TraceItem(finding_id=f.id, finding_code=f.code, coverage=f.coverage, severity=f.severity,
+                      review_status=f.review_status, obligation_code=f.obligation.code,
+                      requirement=f.obligation.requirement,
+                      document=DocumentBrief.model_validate(f.obligation.document),
+                      clause_ref=f.obligation.clause_ref, quote=f.obligation.quote) for f in findings]))
+    return TraceabilityOut(code=code, title=sections[0].title, sections=out)
 
 
 @router.get("/controls", response_model=list[ControlOut])

@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from .api import documents, reference
+from .api import actions, audit, dashboard, documents, findings, qa, reference
 from .config import get_settings
 from .db import SessionLocal, get_db, init_db
 
@@ -40,8 +40,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-app.include_router(reference.router)
-app.include_router(documents.router)
+for module in (reference, documents, findings, actions, dashboard, audit, qa):
+    app.include_router(module.router)
 
 
 @app.get("/health", tags=["system"])

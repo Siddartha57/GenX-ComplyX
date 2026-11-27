@@ -1,9 +1,12 @@
 """Pydantic API schemas (the API contract the React frontend is generated from)."""
 from datetime import date, datetime
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
 from .models import (
+    ActionStatus,
+    ActorType,
     Coverage,
     DocumentStatus,
     PipelineStep,
@@ -135,3 +138,222 @@ class DocumentDetail(DocumentOut):
     clauses: list[ClauseOut]
     obligations: list[ObligationOut]
     pipeline: list[PipelineStepOut]
+
+
+# ---------------------------------------------------------------- findings & review
+class DocumentBrief(ORMModel):
+    id: int
+    code: str
+    title: str
+    regulator: str
+    ref_no: str
+
+
+class PolicySectionLink(BaseModel):
+    id: int
+    ref: str                 # "IS-POL-07 §5.2"
+    code: str
+    title: str
+    section_title: str
+    text: str
+    owner: UserOut | None
+    approved: bool
+
+
+class ActionOut(BaseModel):
+    id: int
+    code: str
+    finding_id: int
+    finding_code: str
+    title: str
+    description: str
+    owner: UserOut | None
+    status: ActionStatus
+    due_date: date | None
+    is_overdue: bool
+    severity: Severity
+    regulator: str
+    document_code: str
+    clause_ref: str
+    policy_code: str
+    policy_current_text: str
+    policy_proposed_text: str
+    updated_at: datetime
+
+
+class FindingListItem(BaseModel):
+    id: int
+    code: str
+    obligation_code: str
+    requirement: str
+    document: DocumentBrief
+    clause_ref: str
+    coverage: Coverage
+    severity: Severity
+    confidence: float
+    citation_verified: bool
+    review_status: ReviewStatus
+    due_date: date | None
+    action_count: int
+    created_at: datetime
+
+
+class ClauseRef(BaseModel):
+    id: int | None
+    clause_ref: str
+    text: str
+
+
+class ObligationDetail(ORMModel):
+    id: int
+    code: str
+    clause_ref: str
+    quote: str
+    requirement: str
+    actor: str
+    deadline_text: str
+    due_date: date | None
+    confidence: float
+    citation_verified: bool
+    plain_summary: str
+
+
+class FindingDetail(FindingListItem):
+    obligation: ObligationDetail
+    clause: ClauseRef
+    rationale: str
+    policies: list[PolicySectionLink]
+    controls: list[ControlOut]
+    actions: list[ActionOut]
+    reviewer: UserOut | None
+    reviewer_comment: str
+    reviewed_at: datetime | None
+    original_ai_output: dict[str, Any]
+
+
+class ActionEdit(BaseModel):
+    id: int
+    owner_id: int | None = None
+    title: str | None = Field(None, min_length=3, max_length=300)
+    description: str | None = None
+    due_date: date | None = None
+    policy_proposed_text: str | None = None
+
+
+class FindingEdits(BaseModel):
+    coverage: Coverage | None = None
+    severity: Severity | None = None
+    rationale: str | None = Field(None, min_length=3)
+    actions: list[ActionEdit] = []
+
+
+class ReviewIn(BaseModel):
+    decision: Literal["approve", "edit", "reject"]
+    reviewer_id: int
+    comment: str = Field("", max_length=2000)
+    edits: FindingEdits | None = None
+
+
+# ---------------------------------------------------------------- actions
+class ActionUpdateIn(BaseModel):
+    status: Literal["open", "in_progress", "done"]
+    actor_id: int
+    comment: str = Field("", max_length=2000)
+
+
+# ---------------------------------------------------------------- dashboard
+class DeadlineItem(BaseModel):
+    finding_id: int
+    finding_code: str
+    obligation_code: str
+    requirement: str
+    regulator: str
+    document_code: str
+    severity: Severity
+    owner: str | None
+    due_date: date
+    days_left: int
+    status: str              # "pending_review" or the earliest open action status
+
+
+class DashboardOut(BaseModel):
+    today: date
+    open_obligations: int
+    pending_review: int
+    critical_gaps: int
+    overdue_actions: int
+    due_next_30_days: int
+    by_severity: dict[str, int]
+    by_coverage: dict[str, int]
+    by_regulator: dict[str, int]
+    actions_by_status: dict[str, int]
+    upcoming_deadlines: list[DeadlineItem]
+    recent_documents: list[DocumentOut]
+
+
+# ---------------------------------------------------------------- audit
+class AuditOut(ORMModel):
+    id: int
+    ts: datetime
+    actor_type: ActorType
+    actor_name: str
+    action: str
+    entity_type: str
+    entity_code: str
+    before: dict[str, Any] | None
+    after: dict[str, Any] | None
+    comment: str
+
+
+# ---------------------------------------------------------------- traceability
+class TraceItem(BaseModel):
+    finding_id: int
+    finding_code: str
+    coverage: Coverage
+    severity: Severity
+    review_status: ReviewStatus
+    obligation_code: str
+    requirement: str
+    document: DocumentBrief
+    clause_ref: str
+    quote: str
+
+
+class TraceSection(BaseModel):
+    section_ref: str
+    section_title: str
+    findings: list[TraceItem]
+
+
+class TraceabilityOut(BaseModel):
+    code: str
+    title: str
+    sections: list[TraceSection]
+
+
+# ---------------------------------------------------------------- Q&A
+class QAIn(BaseModel):
+    question: str = Field(..., min_length=5, max_length=1000)
+    user_id: int | None = None
+
+
+class QACitation(BaseModel):
+    ref: str
+    title: str
+    section_title: str
+    text: str
+
+
+class QAOut(BaseModel):
+    question: str
+    answer: str
+    answer_type: Literal["yes", "no", "depends", "info", "not_covered"]
+    grounded: bool
+    confidence: float
+    citations: list[QACitation]
+
+
+class EscalateIn(BaseModel):
+    question: str = Field(..., min_length=5, max_length=1000)
+    user_id: int | None = None
+    note: str = Field("", max_length=2000)
