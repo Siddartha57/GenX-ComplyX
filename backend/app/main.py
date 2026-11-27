@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from .api import documents, reference
 from .config import get_settings
-from .db import get_db, init_db
+from .db import SessionLocal, get_db, init_db
 
 
 @asynccontextmanager
@@ -18,6 +18,12 @@ async def lifespan(_: FastAPI):
     settings = get_settings()
     settings.upload_dir.mkdir(parents=True, exist_ok=True)
     init_db()
+    from .agents.pipeline import recover_interrupted
+    db = SessionLocal()
+    try:
+        recover_interrupted(db)
+    finally:
+        db.close()
     yield
 
 
@@ -41,4 +47,4 @@ app.include_router(documents.router)
 @app.get("/health", tags=["system"])
 def health(db: Session = Depends(get_db)) -> dict:
     db.execute(text("SELECT 1"))
-    return {"status": "ok", "llm_mode": settings.llm_mode, "model": settings.claude_model}
+    return {"status": "ok", "llm_mode": settings.llm_mode, "model": settings.llm_model}

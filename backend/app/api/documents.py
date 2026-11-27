@@ -1,12 +1,12 @@
 """Circular ingestion and retrieval endpoints."""
 from datetime import date
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from ..agents import ingestion
+from ..agents import ingestion, pipeline
 from ..agents.ingestion import IngestionError
 from ..config import get_settings
 from ..db import get_db
@@ -106,6 +106,21 @@ def list_documents(db: Session = Depends(get_db)):
 @router.get("/{doc_id}", response_model=DocumentDetail)
 def get_document(doc_id: int, db: Session = Depends(get_db)):
     return _detail(_load(db, doc_id))
+
+
+@router.post("/{doc_id}/analyze", response_model=list[PipelineStepOut], status_code=202,
+             responses={409: {"description": "Already running, or findings already reviewed"}})
+def analyze(doc_id: int, background: BackgroundTasks, db: Session = Depends(get_db)):
+    """Start extraction -> citation check -> mapping -> drafting in the background.
+    Poll GET /documents/{id}/pipeline for live progress."""
+    doc = _load(db, doc_id)
+    try:
+        pipeline.prepare_analysis(db, doc)
+    except pipeline.AnalysisBlocked as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    background.add_task(pipeline.run_analysis, doc.id)
+    db.refresh(doc)
+    return doc.pipeline_runs
 
 
 @router.get("/{doc_id}/pipeline", response_model=list[PipelineStepOut])

@@ -13,10 +13,12 @@ class Settings(BaseSettings):
         env_file=REPO_ROOT / ".env", env_file_encoding="utf-8", extra="ignore"
     )
 
+    # Names are deliberately LLM_*, not CLAUDE_*: tools such as Claude Code export CLAUDE_*
+    # variables into the shell, which would otherwise silently override these settings.
     llm_mode: Literal["mock", "claude"] = "mock"
     anthropic_api_key: str = ""
-    claude_model: str = "claude-opus-5-5"
-    claude_effort: Literal["low", "medium", "high", "xhigh", "max"] = "high"
+    llm_model: str = "claude-opus-5-5"
+    llm_effort: Literal["low", "medium", "high", "xhigh", "max"] = "high"
 
     database_url: str = f"sqlite:///{(REPO_ROOT / 'complyx.db').as_posix()}"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"

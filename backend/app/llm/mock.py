@@ -7,6 +7,8 @@ pipeline (citation check, mapping, review, audit) behaves exactly as with the re
 import re
 from datetime import date, datetime, timedelta
 
+from ..services.severity import is_reporting_obligation
+
 _MODAL = re.compile(r"\b(shall not|shall|must not|must|is required to|are required to)\b", re.I)
 _NOT_OBLIGATION = re.compile(r"\bshall (?:also )?(?:apply|come into (?:force|effect))\b", re.I)
 _FROM_ISSUE = re.compile(r"(?:come into|comes into) (?:force|effect) from the date of this circular", re.I)
@@ -23,7 +25,7 @@ _RELATIVE = re.compile(r"within (\d+) days from the date of this circular", re.I
 
 
 def run(task: str, **kwargs) -> dict:
-    handlers = {"extraction": extraction}
+    handlers = {"extraction": extraction, "mapping": mapping, "drafting": drafting}
     if task not in handlers:
         raise ValueError(f"No mock for task '{task}'")
     return handlers[task](**kwargs)
@@ -101,3 +103,133 @@ def extraction(meta: dict, clauses: list[tuple[str, str]]) -> dict:
         summary.append(f"Compliance is required by {due.strftime('%d-%b-%Y')}.")
     summary += [o["plain_summary"] for o in obligations[:2]]
     return {"summary": summary, "obligations": obligations}
+
+
+# ---------------------------------------------------------------- mapping
+_STOP = set("""the a an and or of to in on for by with within from at as is are be been shall must
+all any each every such this that these those its their it which who whom may can not no than
+other into upon under over per least once twice where when regulated entity entities res re
+ensure including include case basis manner made make""".split())
+_NUM_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+              "eight": 8, "nine": 9, "ten": 10, "twelve": 12}
+_QTY = re.compile(r"\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|twelve)[\s-]+"
+                  r"(hours?|days?|months?|years?|percent)\b", re.I)
+# how many times per year: "annually", "once a year", "once every financial year", "twice in a financial year"
+_FREQ = re.compile(r"\b(?:at least\s+)?(annually|yearly|half-yearly|quarterly|monthly|"
+                   r"(?:once|twice)(?:\s+(?:a|every|in a|per|each))?(?:\s+financial)?\s+year)\b", re.I)
+_PER_YEAR = {"annually": 1, "yearly": 1, "half-yearly": 2, "quarterly": 4, "monthly": 12}
+_RECIPIENT = re.compile(r"\b(?:to|with)\s+(?:the\s+)?(Reserve Bank|RBI|SEBI|IRDAI|Data Protection Board)\b", re.I)
+
+
+def _tokens(text: str) -> set[str]:
+    words = re.findall(r"[a-z][a-z-]{2,}", text.lower())
+    return {w.rstrip("s") for w in words if w not in _STOP}
+
+
+def _quantities(text: str) -> dict[str, int]:
+    """{'hour': 6, 'year': 2, 'times': 2} - the specifics a policy must match."""
+    found = {}
+    for num, unit in _QTY.findall(text):
+        n = int(num) if num.isdigit() else _NUM_WORDS[num.lower()]
+        found.setdefault(unit.lower().rstrip("s"), n)
+    for phrase in _FREQ.findall(text):
+        p = phrase.lower()
+        found.setdefault("per_year", _PER_YEAR.get(p, 2 if p.startswith("twice") else 1))
+    return found
+
+
+def _score(a: set[str], b: set[str]) -> float:
+    return len(a & b) / ((len(a) * len(b)) ** 0.5) if a and b else 0.0
+
+
+def mapping(obligations: list[dict], policies: list[dict], controls: list[dict]) -> dict:
+    findings = []
+    for o in obligations:
+        text = f"{o['requirement']} {o['quote']}"
+        toks = _tokens(text)
+        best_p = max(policies, key=lambda p: _score(toks, _tokens(f"{p['title']} {p['section_title']} {p['text']}")),
+                     default=None)
+        p_score = _score(toks, _tokens(f"{best_p['title']} {best_p['section_title']} {best_p['text']}")) if best_p else 0
+        if p_score < 0.15:
+            best_p = None
+
+        def c_score(c):
+            s = _score(toks, _tokens(f"{c['name']} {c['description']}"))
+            return s + (0.1 if best_p and c["policy_code"] == best_p["code"] else 0)
+        best_c = max(controls, key=c_score, default=None)
+        if best_c and c_score(best_c) < 0.2:
+            best_c = None
+
+        need = _quantities(o["quote"])
+        matched_text = " ".join([best_p["text"] if best_p else "", best_c["description"] if best_c else ""])
+        have = _quantities(matched_text)
+        recipient = _RECIPIENT.search(o["quote"]) if is_reporting_obligation(o["quote"]) else None
+        if not best_p and not best_c:
+            coverage, why = "gap", "No approved policy or control addresses this obligation."
+        elif recipient and recipient.group(1).lower() not in matched_text.lower():
+            coverage = "gap"
+            why = (f"The circular requires reporting to the {recipient.group(1)}; the matched policy and "
+                   f"control only provide for internal reporting.")
+        elif need and all(have.get(u) == n for u, n in need.items()):
+            coverage, why = "covered", "The matched policy states the same requirement."
+        elif any(u in have and have[u] != n for u, n in need.items()):
+            diffs = ", ".join(f"circular requires {n} {u}(s) but policy states {have[u]}"
+                              for u, n in need.items() if u in have and have[u] != n)
+            coverage, why = "gap", f"Conflicting requirement: {diffs}."
+        else:
+            coverage, why = "partial", "Related policy exists but does not explicitly meet this requirement."
+
+        ref = best_p["ref"] if best_p else None
+        findings.append({
+            "obligation_code": o["code"],
+            "policy_refs": [ref] if ref else [],
+            "control_codes": [best_c["code"]] if best_c else [],
+            "coverage": coverage,
+            "severity": {"gap": "high", "partial": "medium", "covered": "low"}[coverage],
+            "rationale": (f"Closest match: {ref} ({best_p['section_title']}). " if best_p else "") + why,
+            "confidence": 0.7 if coverage != "partial" else 0.6,
+        })
+    return {"findings": findings}
+
+
+# ---------------------------------------------------------------- drafting
+def _apply_quantities(policy_text: str, need: dict[str, int]) -> str:
+    """Rewrite e.g. '90 days' -> '180 days' where the regulation sets a different value."""
+    def repl(m):
+        unit = m.group(2).lower().rstrip("s")
+        if unit in need:
+            n = need[unit]
+            return f"{n} {unit}{'s' if n != 1 else ''}"
+        return m.group(0)
+    text = _QTY.sub(repl, policy_text)
+    if "per_year" in need:
+        n = need["per_year"]
+        text = _FREQ.sub({1: "at least once a year", 2: "at least twice a year"}.get(n, f"{n} times a year"), text)
+    return text
+
+
+def drafting(findings: list[dict]) -> dict:
+    actions = []
+    for f in findings:
+        pol = f["policies"][0] if f["policies"] else None
+        ctrl = f["controls"][0] if f["controls"] else None
+        owner = (ctrl or {}).get("owner") or (pol or {}).get("owner") or ""
+        src = f"{f['regulator']} clause {f['clause_ref']}"
+        if pol:
+            proposed = _apply_quantities(pol["text"], _quantities(f["quote"]))
+            if proposed == pol["text"]:
+                proposed = f"{pol['text']} In line with {src}: {f['requirement']}"
+            title = f"Update {pol['ref']} to meet {src}"
+        else:
+            proposed, title = "", f"Implement {src}: {f['requirement'][:60]}"
+        actions.append({
+            "finding_code": f["code"],
+            "title": title,
+            "description": f"{f['requirement']} Required by {src}. {f['rationale']} "
+                           f"Done when the policy is updated, the control is in place and evidence is retained.",
+            "owner_name": owner,
+            "policy_ref": pol["ref"] if pol else "",
+            "policy_proposed_text": proposed,
+            "due_date": f["due_date"],
+        })
+    return {"actions": actions}

@@ -53,12 +53,12 @@ def _claude_call(*, system: str, prompt: str, schema: type[T], max_tokens: int) 
     settings = get_settings()
     try:
         response = _client().beta.messages.parse(
-            model=settings.claude_model,
+            model=settings.llm_model,
             max_tokens=max_tokens,
             system=system,
             messages=[{"role": "user", "content": prompt}],
             output_format=schema,
-            output_config={"effort": settings.claude_effort},
+            output_config={"effort": settings.llm_effort},
             # If the model declines for policy reasons, retry server-side on a fallback model.
             betas=[FALLBACK_BETA],
             fallbacks="default",
@@ -68,7 +68,7 @@ def _claude_call(*, system: str, prompt: str, schema: type[T], max_tokens: int) 
     except anthropic.PermissionDeniedError as e:
         raise LLMError(f"Anthropic API permission denied: {e.message}") from e
     except anthropic.NotFoundError as e:
-        raise LLMError(f"Model '{settings.claude_model}' not found - check CLAUDE_MODEL") from e
+        raise LLMError(f"Model '{settings.llm_model}' not found - check LLM_MODEL") from e
     except anthropic.RateLimitError as e:
         raise LLMError("Anthropic API rate limit reached - wait a minute and retry") from e
     except anthropic.BadRequestError as e:

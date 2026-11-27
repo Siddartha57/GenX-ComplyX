@@ -9,6 +9,8 @@ from pathlib import Path
 _tmp = Path(tempfile.mkdtemp(prefix="complyx-test-"))
 os.environ["DATABASE_URL"] = f"sqlite:///{(_tmp / 'test.db').as_posix()}"
 os.environ["LLM_MODE"] = "mock"
+os.environ["LLM_MODEL"] = "claude-opus-5-5"   # pin, so the host shell environment can't change test results
+os.environ["LLM_EFFORT"] = "high"
 os.environ["UPLOAD_DIR"] = str(_tmp / "uploads")
 
 import pytest  # noqa: E402

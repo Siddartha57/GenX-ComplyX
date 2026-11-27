@@ -68,9 +68,25 @@ Every finding cites the exact clause it comes from and carries a confidence scor
 3. **Citation verifier** (code): checks that `quote` appears word for word in the cited clause, ignoring case, whitespace and typographic quotes, and that it is at least 12 characters long. If the quote is real but the AI cited the wrong clause, it is re-pointed to the correct clause and the correction is logged. If the quote appears nowhere, the obligation is marked `citation_verified = false` and its confidence is capped at 0.5. Duplicate obligations are dropped. This is the main defence against hallucinated citations.
 
    **LLM calls** ([backend/app/llm/client.py](backend/app/llm/client.py)) use structured outputs, so Claude's answer is constrained to the Pydantic schema. Each call sets `effort` and server-side refusal `fallbacks`. Every API failure (bad key, rate limit, refusal, cut-off answer) becomes a clear message shown in the pipeline step. The prompts tell the model to treat circular text as data and ignore any instructions inside it.
-4. **Mapping & gap agent** (LLM): for each obligation, sees the full policy handbook and control register (both small, so they fit in the prompt and no vector DB is needed). It returns the matching policy sections and controls, a coverage status (`covered` / `partial` / `gap`), severity, rationale, and confidence.
-5. **Drafting agent** (LLM): for each `partial` or `gap` finding, drafts an action item for the right owner (taken from the control register) and suggested policy wording.
-6. **Review queue**: every finding starts as `pending_review`. Action items only become `open` and visible to owners after an officer **approves** or **edits** the finding. A **rejected** finding closes its draft actions.
+4. **Mapping & gap agent** (LLM, one call per circular): sees all obligations, the **approved** policy sections and the control register. These are small enough to fit in the prompt, so no vector DB is needed. It returns, for each obligation, the matching policy sections and controls, a coverage status (`covered` / `partial` / `gap`), severity, rationale, and confidence. Code then validates the result:
+   - unknown or draft policy references and unknown controls are dropped and noted;
+   - "covered" with no valid reference becomes "gap";
+   - an obligation the AI skipped still gets a finding (gap, confidence 0.3);
+   - the severity rubric below is enforced;
+   - the finding's confidence is never higher than its obligation's;
+   - the AI's untouched answer is kept in `original_ai_output`.
+5. **Drafting agent** (LLM, one call per circular): for each `partial` or `gap` finding, drafts an action item and a proposed policy update. Code checks the result:
+   - the owner must be a real user, otherwise it falls back to the control owner, then the policy owner, then the compliance officer;
+   - the redline's "current" text is always read from the database;
+   - the due date is never later than the regulatory deadline.
+   Covered findings get no action.
+6. **Review queue**: every finding starts as `pending_review` and every action as `draft`. Action items only become `open` and visible to owners after an officer **approves** or **edits** the finding. A **rejected** finding closes its draft actions.
+
+**Running the pipeline:** `POST /documents/{id}/analyze` returns at once (202), and the agents run in the background. Each step's status and message (for example "5/5 citations verified" or "4 gaps, 0 partial, 1 covered") is saved as it happens, so the UI can poll `GET /documents/{id}/pipeline`.
+- **A failure** stops the run at that step with a readable message, and the analysis can be re-run.
+- **Re-analysis** replaces earlier results, but is refused once any finding has been reviewed, so officer decisions are never overwritten.
+- **A server restart mid-run** marks the run "interrupted" instead of leaving it stuck.
+- **Several circulars at once** are fine: AI calls run in parallel, and only the short database writes are serialised. The API must run as a **single process**; don't use `--workers N`.
 
 ### Severity rubric (given to the LLM, then enforced in code)
 
@@ -137,7 +153,8 @@ GenX-ComplyX/
 │       └── services/
 │           ├── citations.py     # quote-in-clause verification
 │           ├── audit.py         # write audit entries
-│           ├── codes.py         # readable codes: DOC-001, OBL-007, F-012, ACT-004
+│           ├── codes.py         # readable codes: DOC-001, OBL-007, F-012, ACT-004 (+ write lock)
+│           ├── severity.py      # severity rubric enforced in code
 │           ├── documents.py     # store an ingested circular (+ duplicate detection)
 │           └── seed.py          # load policy handbook + control register
 ├── frontend/                    # React + Vite app (built in Phase 8)
@@ -202,7 +219,7 @@ Interactive docs: `http://localhost:8000/docs`
 | GET | `/documents/{id}` | Circular with clauses, obligations, summary and pipeline status |
 | GET | `/documents/{id}/pipeline` | Status of each agent step (polled by the progress strip) |
 | GET | `/documents/{id}/file` | Download the original uploaded PDF |
-| POST | `/documents/{id}/analyze` | Run extraction → mapping → drafting |
+| POST | `/documents/{id}/analyze` | Start extraction → citation check → mapping → drafting in the background (202). 409 if already running or already reviewed. |
 | GET | `/findings` | Filter by `review_status`, `severity`, `document_id` |
 | POST | `/findings/{id}/review` | `{decision: approve|edit|reject, reviewer, comment, edits?}` |
 | GET | `/actions` | Filter by `owner`, `status` |
@@ -248,8 +265,10 @@ cp .env.example .env
 |----------|---------|---------|
 | `LLM_MODE` | `mock` | `claude` = use the Anthropic API; `mock` = offline heuristics |
 | `ANTHROPIC_API_KEY` | — | Required when `LLM_MODE=claude` |
-| `CLAUDE_MODEL` | `claude-opus-5-5` | Model ID |
-| `CLAUDE_EFFORT` | `high` | Reasoning depth: `low` / `medium` / `high` / `xhigh` / `max` |
+| `LLM_MODEL` | `claude-opus-5-5` | Model ID |
+| `LLM_EFFORT` | `high` | Reasoning depth: `low` / `medium` / `high` / `xhigh` / `max` |
+
+> The names are `LLM_*`, not `CLAUDE_*`, on purpose: tools such as Claude Code export `CLAUDE_*` variables into the shell, and those would silently override these settings.
 | `DATABASE_URL` | `<repo>/complyx.db` | Database URL (SQLite by default) |
 | `CORS_ORIGINS` | `http://localhost:5173,…` | Frontend origins allowed to call the API |
 | `VITE_API_BASE_URL` (in `frontend/.env`) | `http://localhost:8000` | Address the React UI uses to reach the API |

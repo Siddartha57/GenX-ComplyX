@@ -18,7 +18,7 @@ from ..models import (
     utcnow,
 )
 from . import audit
-from .codes import next_code
+from .codes import next_code, write_lock
 
 
 class DuplicateDocument(Exception):
@@ -32,7 +32,13 @@ def content_hash(parsed: ParsedDocument) -> str:
     return hashlib.sha256(" ".join(parsed.text.split()).lower().encode()).hexdigest()
 
 
-def store_document(
+def store_document(db: Session, parsed: ParsedDocument, **kwargs) -> Document:
+    """Serialised with other code-generating writes (see services/codes.py)."""
+    with write_lock:
+        return _store_document(db, parsed, **kwargs)
+
+
+def _store_document(
     db: Session,
     parsed: ParsedDocument,
     *,
