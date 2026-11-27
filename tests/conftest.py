@@ -1,6 +1,8 @@
 """Test setup: isolated temp SQLite DB + forced mock LLM mode.
-Env vars are set BEFORE the app is imported so settings/engine pick them up."""
+Env vars are set BEFORE the app is imported so settings/engine pick them up.
+Every test starts with a fresh, empty database (tables dropped and recreated)."""
 import os
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -12,14 +14,23 @@ os.environ["UPLOAD_DIR"] = str(_tmp / "uploads")
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from backend.app.db import SessionLocal  # noqa: E402
+from backend.app.db import Base, SessionLocal, engine, init_db  # noqa: E402
 from backend.app.main import app  # noqa: E402
 
 
 @pytest.fixture(scope="session")
 def client():
-    with TestClient(app) as c:  # runs lifespan → creates tables
+    with TestClient(app) as c:  # runs lifespan -> creates tables
         yield c
+
+
+@pytest.fixture(autouse=True)
+def fresh_database():
+    """Drop + recreate all tables (DROP is allowed even though audit_log rows are immutable)."""
+    Base.metadata.drop_all(bind=engine)
+    init_db()
+    shutil.rmtree(_tmp / "uploads", ignore_errors=True)
+    yield
 
 
 @pytest.fixture

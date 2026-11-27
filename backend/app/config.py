@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     llm_mode: Literal["mock", "claude"] = "mock"
     anthropic_api_key: str = ""
     claude_model: str = "claude-opus-5-5"
+    claude_effort: Literal["low", "medium", "high", "xhigh", "max"] = "high"
 
     database_url: str = f"sqlite:///{(REPO_ROOT / 'complyx.db').as_posix()}"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"

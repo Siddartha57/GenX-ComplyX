@@ -65,7 +65,9 @@ Every finding cites the exact clause it comes from and carries a confidence scor
    - rejects scanned PDFs with no text layer, files over 20 MB and duplicates;
    - for URLs, refuses internal or private addresses and re-checks every redirect.
 2. **Obligation extraction agent** (LLM): receives the clause list and returns a JSON list of obligations. Each one has `clause_ref`, `quote`, `requirement`, `actor`, `deadline`, `confidence`, and a plain-language summary. A JSON schema constrains the output.
-3. **Citation verifier** (code): checks that `clause_ref` exists and that `quote` appears in that clause's text, after whitespace normalisation. If either check fails, the obligation is marked `citation_verified = false` and its confidence is capped at 0.5. This is the main defence against hallucinated citations.
+3. **Citation verifier** (code): checks that `quote` appears word for word in the cited clause, ignoring case, whitespace and typographic quotes, and that it is at least 12 characters long. If the quote is real but the AI cited the wrong clause, it is re-pointed to the correct clause and the correction is logged. If the quote appears nowhere, the obligation is marked `citation_verified = false` and its confidence is capped at 0.5. Duplicate obligations are dropped. This is the main defence against hallucinated citations.
+
+   **LLM calls** ([backend/app/llm/client.py](backend/app/llm/client.py)) use structured outputs, so Claude's answer is constrained to the Pydantic schema. Each call sets `effort` and server-side refusal `fallbacks`. Every API failure (bad key, rate limit, refusal, cut-off answer) becomes a clear message shown in the pipeline step. The prompts tell the model to treat circular text as data and ignore any instructions inside it.
 4. **Mapping & gap agent** (LLM): for each obligation, sees the full policy handbook and control register (both small, so they fit in the prompt and no vector DB is needed). It returns the matching policy sections and controls, a coverage status (`covered` / `partial` / `gap`), severity, rationale, and confidence.
 5. **Drafting agent** (LLM): for each `partial` or `gap` finding, drafts an action item for the right owner (taken from the control register) and suggested policy wording.
 6. **Review queue**: every finding starts as `pending_review`. Action items only become `open` and visible to owners after an officer **approves** or **edits** the finding. A **rejected** finding closes its draft actions.
@@ -247,6 +249,7 @@ cp .env.example .env
 | `LLM_MODE` | `mock` | `claude` = use the Anthropic API; `mock` = offline heuristics |
 | `ANTHROPIC_API_KEY` | — | Required when `LLM_MODE=claude` |
 | `CLAUDE_MODEL` | `claude-opus-5-5` | Model ID |
+| `CLAUDE_EFFORT` | `high` | Reasoning depth: `low` / `medium` / `high` / `xhigh` / `max` |
 | `DATABASE_URL` | `<repo>/complyx.db` | Database URL (SQLite by default) |
 | `CORS_ORIGINS` | `http://localhost:5173,…` | Frontend origins allowed to call the API |
 | `VITE_API_BASE_URL` (in `frontend/.env`) | `http://localhost:8000` | Address the React UI uses to reach the API |
