@@ -161,7 +161,7 @@ The **role switcher** at the top right changes who you are:
 - **Control Owner** (e.g. Rahul Verma): sees and updates their own tasks;
 - **Employee** (Karan Mehta): can only use the policy assistant.
 
-1. **Ingest Circulars** → click the upload box, choose `data/circulars/02_rbi_cyber_incident_reporting.pdf`, then click **Upload & analyse**. Watch the 5 AI agents run: reading, extracting obligations, verifying citations, mapping to policies, and drafting actions. Repeat for the other 3 PDFs if you like.
+1. **Ingest Circulars** → click the upload box, choose `data/circulars/02_rbi_cyber_incident_reporting.pdf`, then click **Upload & analyse**. Watch the 5 AI agents run: reading, extracting obligations, verifying citations, mapping to policies, and drafting actions. Repeat for the other 3 PDFs if you like. More test files, including ones that should be refused (scanned, duplicate, not a PDF), are in [`data/test_files/`](data/test_files/README.md).
 2. **Circulars** → open the circular. You'll see a plain-language summary, the original text with obligation clauses highlighted, and the extracted obligations. Click an obligation to jump to its source clause.
 3. **Review Queue** → each finding shows:
    - the source clause, with a ✓ when the quote was verified against it;

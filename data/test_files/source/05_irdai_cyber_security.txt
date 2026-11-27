@@ -1,0 +1,22 @@
+TITLE: Information and Cyber Security Guidelines for Insurers - Amendment
+REGULATOR: IRDAI
+REF: SAMPLE/IRDAI/GA&HR/GDL/2026-27/118
+DATE: 2026-11-25
+---
+1. Background
+Insurers hold large volumes of policyholder data and depend on technology service providers. These amendments strengthen logging, testing and incident reporting requirements.
+
+2.1 Log retention
+Insurers shall retain logs of all ICT systems for a rolling period of 180 days within Indian jurisdiction.
+
+2.2 Vulnerability assessment
+Insurers shall conduct a Vulnerability Assessment and Penetration Test of all critical systems at least twice a year.
+
+3.1 Incident reporting
+Insurers shall report every cyber security incident to IRDAI and CERT-In within 6 hours of noticing the incident.
+
+4.1 Chief Information Security Officer
+Insurers shall designate a Chief Information Security Officer who shall present a cyber security update to the Board Risk Committee every quarter.
+
+5. Effective date
+These guidelines shall come into force within 45 days from the date of this circular.

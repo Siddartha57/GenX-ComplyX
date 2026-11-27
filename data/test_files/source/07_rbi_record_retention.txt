@@ -1,0 +1,19 @@
+TITLE: Master Direction - Maintenance and Preservation of Customer Records
+REGULATOR: RBI
+REF: SAMPLE/RBI/DOR/2026-27/88
+DATE: 2026-11-26
+---
+1. Introduction
+These directions consolidate the requirements on preservation of customer identification and transaction records by Regulated Entities.
+
+2.1 Retention of records
+REs shall preserve records of customer identification and of all transactions for at least ten years after the business relationship has ended.
+
+2.2 Secure disposal
+At the end of the retention period, REs shall securely delete or anonymise the records and keep a log of the disposal.
+
+3.1 Retrieval of records
+REs shall make customer records available to the Reserve Bank or other competent authorities within 48 hours of a request.
+
+4. Compliance
+REs shall comply with these directions within 21 days from the date of this circular.

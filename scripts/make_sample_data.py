@@ -1,11 +1,14 @@
 """Generate the demo data files:
     data/circulars/*.pdf          <- rendered from data/circulars/source/*.txt
     data/control_register.xlsx    <- from CONTROLS below
+    data/test_files/*.pdf         <- extra circulars from data/test_files/source/*.txt,
+                                     plus edge cases (scanned, duplicate, not a PDF)
 
 Run from the repo root:  python scripts/make_sample_data.py
 Safe to re-run: files are overwritten.
 """
 import re
+import shutil
 from pathlib import Path
 
 from fpdf import FPDF
@@ -16,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC_DIR = ROOT / "data" / "circulars" / "source"
 PDF_DIR = ROOT / "data" / "circulars"
 XLSX_PATH = ROOT / "data" / "control_register.xlsx"
+TEST_DIR = ROOT / "data" / "test_files"
 
 SAMPLE_BANNER = "SAMPLE - NOT AN OFFICIAL REGULATORY DOCUMENT - FOR DEMO ONLY"
 CLAUSE_HEADING = re.compile(r"^(Section\s+\d+(\(\d+\))?|\d+(\.\d+)*\.?)\s+\S")
@@ -86,7 +90,7 @@ def parse_source(path: Path) -> tuple[dict[str, str], list[str]]:
     return meta, body.strip().splitlines()
 
 
-def render_pdf(src: Path) -> Path:
+def render_pdf(src: Path, out_dir: Path = PDF_DIR) -> Path:
     meta, lines = parse_source(src)
     pdf = CircularPDF(format="A4")
     pdf.set_auto_page_break(auto=True, margin=15)
@@ -111,7 +115,7 @@ def render_pdf(src: Path) -> Path:
         pdf.set_font("Helvetica", "B" if is_heading else "", 11 if is_heading else 10.5)
         pdf.multi_cell(0, 6, line, new_x="LMARGIN", new_y="NEXT")
 
-    out = PDF_DIR / f"{src.stem}.pdf"
+    out = out_dir / f"{src.stem}.pdf"
     pdf.output(str(out))
     return out
 
@@ -138,8 +142,42 @@ def build_control_register() -> Path:
     return XLSX_PATH
 
 
+def build_edge_cases() -> list[Path]:
+    """Files that the upload screen must refuse with a clear message."""
+    from PIL import Image, ImageDraw  # Pillow is installed with fpdf2
+
+    # 1. Scanned circular: the page is a picture, so there is no text to extract -> 422
+    img = Image.new("RGB", (1240, 1754), "white")
+    draw = ImageDraw.Draw(img)
+    for i, line in enumerate(["SAMPLE - SCANNED CIRCULAR", "Regulator: RBI",
+                              "1. REs shall report incidents within 6 hours."]):
+        draw.text((100, 120 + i * 60), line, fill="black")
+    png = TEST_DIR / "_scan.png"
+    img.save(png)
+    pdf = FPDF(format="A4")
+    pdf.add_page()
+    pdf.image(str(png), x=0, y=0, w=210)
+    scanned = TEST_DIR / "08_scanned_image_only.pdf"
+    pdf.output(str(scanned))
+    png.unlink()
+
+    # 2. Same bytes as an existing sample -> 409 duplicate
+    dup = TEST_DIR / "09_duplicate_of_01.pdf"
+    shutil.copyfile(PDF_DIR / "01_rbi_kyc_amendment.pdf", dup)
+
+    # 3. A text file renamed to .pdf -> 422 unreadable
+    fake = TEST_DIR / "10_not_really_a_pdf.pdf"
+    fake.write_text("This is plain text, not a PDF.", encoding="utf-8")
+    return [scanned, dup, fake]
+
+
 if __name__ == "__main__":
     PDF_DIR.mkdir(parents=True, exist_ok=True)
     for src in sorted(SRC_DIR.glob("*.txt")):
         print("PDF  ->", render_pdf(src).relative_to(ROOT))
     print("XLSX ->", build_control_register().relative_to(ROOT), f"({len(CONTROLS)} controls)")
+    TEST_DIR.mkdir(parents=True, exist_ok=True)
+    for src in sorted((TEST_DIR / "source").glob("*.txt")):
+        print("TEST ->", render_pdf(src, TEST_DIR).relative_to(ROOT))
+    for path in build_edge_cases():
+        print("EDGE ->", path.relative_to(ROOT))

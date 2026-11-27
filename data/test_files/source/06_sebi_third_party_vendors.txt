@@ -1,0 +1,22 @@
+TITLE: Framework for Regulated Entities' Use of Third-Party Technology Service Providers
+REGULATOR: SEBI
+REF: SAMPLE/SEBI/HO/ITD-1/P/CIR/2026/171
+DATE: 2026-11-18
+---
+1. Background
+Regulated Entities increasingly rely on third-party technology service providers. This framework sets minimum safeguards for such arrangements.
+
+2.1 Due diligence
+Regulated Entities shall carry out a risk assessment of every technology service provider covering information security, data location and business continuity before engaging the provider.
+
+2.2 Incident notification
+Contracts with technology service providers shall require the provider to notify the Regulated Entity of any security incident within 6 hours of detection.
+
+2.3 Audit rights
+Contracts shall provide SEBI and the Regulated Entity the right to audit the technology service provider and to access its records.
+
+3.1 Register of providers
+Regulated Entities shall maintain a register of all technology service providers and submit it to SEBI every half year.
+
+4. Timeline
+Existing contracts shall be amended to comply with this framework within 90 days from the date of this circular.
