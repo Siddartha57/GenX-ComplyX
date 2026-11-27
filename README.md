@@ -159,10 +159,13 @@ GenX-ComplyX/
 │           ├── review.py        # officer decisions + action status rules
 │           ├── documents.py     # store an ingested circular (+ duplicate detection)
 │           └── seed.py          # load policy handbook + control register
-├── frontend/                    # React + Vite app (built in Phase 8)
-│   ├── package.json
+├── frontend/                    # React 19 + Vite + TypeScript 5 + Tailwind v4
+│   ├── package.json             # exact dependency versions (package-lock.json pins the rest)
+│   ├── openapi.json             # FROZEN API contract (exported from the backend)
+│   ├── vite.config.ts           # "@/..." import alias (shadcn / Figma Make convention)
 │   └── src/
-│       ├── api/                 # generated OpenAPI types + typed fetch client
+│       ├── api/                 # schema.d.ts (GENERATED) + client.ts (typed fetch client)
+│       ├── lib/utils.ts         # cn() class-name helper
 │       ├── components/          # shared UI (citation chip, confidence pill, severity tag…)
 │       └── pages/               # Dashboard, Ingest, Circulars, ReviewQueue, Actions,
 │                                #   Policies, AuditTrail, AskPolicy
@@ -173,7 +176,8 @@ GenX-ComplyX/
 │   ├── control_register.xlsx    # mock control register (12 controls, generated)
 │   └── expected_findings.md     # answer key for checking the AI output
 ├── scripts/
-│   └── make_sample_data.py      # builds the sample PDFs + control register
+│   ├── make_sample_data.py      # builds the sample PDFs + control register
+│   └── export_openapi.py        # writes the API contract to frontend/openapi.json
 └── tests/
     ├── test_ingestion.py
     ├── test_citations.py
@@ -326,7 +330,7 @@ Use two terminals, both with the virtual environment activated:
 # Terminal 1 — API
 uvicorn backend.app.main:app --reload --port 8000
 
-# Terminal 2 — UI (first time: npm install)
+# Terminal 2 — UI (first time only: npm install; Copy-Item .env.example .env)
 cd frontend
 npm run dev
 ```
@@ -336,8 +340,31 @@ Open the UI at http://localhost:5173 and the API docs at http://localhost:8000/d
 ## 12. Testing
 
 ```powershell
-pytest -q                 # all tests run in mock mode, no API key needed
+pytest -q                 # backend: all tests run in mock mode, no API key needed
+cd frontend
+npm run build             # frontend: type-check against the API contract + production build
 ```
+
+### API contract (the "API freeze")
+
+The frontend's TypeScript types are **generated** from a committed snapshot of the backend API, so the two can't drift apart:
+
+```
+backend (FastAPI) ──export──► frontend/openapi.json ──npm run gen:api──► frontend/src/api/schema.d.ts
+```
+
+- `tests/test_api_contract.py` fails if the backend API changes but the snapshot wasn't updated.
+- `npm run build` fails if the frontend uses a field or endpoint that isn't in the contract.
+
+To make an **intentional** API change:
+
+```powershell
+python scripts/export_openapi.py     # 1. update the snapshot (repo root)
+cd frontend; npm run gen:api         # 2. regenerate the TypeScript types
+npm run build                        # 3. fix whatever the compiler reports
+```
+
+Never edit `schema.d.ts` by hand. All API calls go through the typed client in [frontend/src/api/client.ts](frontend/src/api/client.ts).
 
 ## 13. Demo walkthrough
 
