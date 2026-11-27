@@ -53,3 +53,7 @@ desktop.ini
 
 # ---------- Logs ----------
 *.log
+
+# Playwright
+frontend/test-results/
+frontend/playwright-report/

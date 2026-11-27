@@ -138,6 +138,15 @@ def _quantities(text: str) -> dict[str, int]:
     return found
 
 
+def _say(unit: str, n: int) -> str:
+    """Readable quantity: (per_year, 2) -> 'twice a year', (day, 180) -> '180 days', (percent, 10) -> '10 percent'."""
+    if unit == "per_year":
+        return {1: "once a year", 2: "twice a year"}.get(n, f"{n} times a year")
+    if unit == "percent":
+        return f"{n} percent"
+    return f"{n} {unit}{'' if n == 1 else 's'}"
+
+
 def _score(a: set[str], b: set[str]) -> float:
     return len(a & b) / ((len(a) * len(b)) ** 0.5) if a and b else 0.0
 
@@ -173,7 +182,7 @@ def mapping(obligations: list[dict], policies: list[dict], controls: list[dict])
         elif need and all(have.get(u) == n for u, n in need.items()):
             coverage, why = "covered", "The matched policy states the same requirement."
         elif any(u in have and have[u] != n for u, n in need.items()):
-            diffs = ", ".join(f"circular requires {n} {u}(s) but policy states {have[u]}"
+            diffs = ", ".join(f"the circular requires {_say(u, n)} but the policy states {_say(u, have[u])}"
                               for u, n in need.items() if u in have and have[u] != n)
             coverage, why = "gap", f"Conflicting requirement: {diffs}."
         else:

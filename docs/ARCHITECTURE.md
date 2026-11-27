@@ -1,0 +1,215 @@
+# ComplyX — Architecture & Developer Guide
+
+Technical reference for people working on the code. To install and run the app, see the [README](../README.md).
+
+---
+
+## 1. System overview
+
+```
+   ┌──────────── React + Vite + TypeScript UI (frontend/, port 5173) ────────────────┐
+   │ Dashboard │ Ingest │ Circulars │ Review queue │ Actions │ Policies │ Audit │ Q&A │
+   └──────────────────────────────────┬──────────────────────────────────────────────┘
+                                      │ REST (JSON)
+   ┌──────────────────────────────────▼──────────────────────────────────────────────┐
+   │                         FastAPI backend (backend/app, port 8000)                │
+   │                                                                                 │
+   │   Pipeline orchestrator (agents/pipeline.py) — plain Python, runs in order:     │
+   │                                                                                 │
+   │   ① Ingestion ──► ② Obligation  ──► ③ Mapping & Gap ──► ④ Drafting ──► Review   │
+   │     agent           extraction       agent               agent        queue     │
+   │   (pypdf/bs4,       agent (LLM)      (LLM + policy &     (LLM)        (human)   │
+   │    no LLM)            │              control register)                         │
+   │                       ▼                                                         │
+   │              Citation verifier (code: quote ⊂ clause text?)                     │
+   │                                                                                 │
+   │   LLM client (llm/client.py) ── LLM_MODE=claude → Anthropic API (structured)    │
+   │                              └─ LLM_MODE=mock   → deterministic heuristics      │
+   │                                                                                 │
+   │   Audit service — every AI output + every human action → audit_log             │
+   └──────────────────────────────────┬──────────────────────────────────────────────┘
+                                      │ SQLAlchemy
+                             ┌────────▼────────┐
+                             │  SQLite (file)  │
+                             └─────────────────┘
+```
+
+## 2. Tech stack
+
+| Layer | Choice | Why |
+|-------|--------|-----|
+| Backend | Python 3.11+, FastAPI, Uvicorn, Pydantic v2 | Fast to build, auto docs at `/docs` |
+| Database | SQLite via SQLAlchemy 2 | Zero setup, single file; switch to Postgres via `DATABASE_URL` |
+| Parsing | `pypdf`, `httpx`, `beautifulsoup4`, `openpyxl` | PDFs, regulator web pages, the control register `.xlsx` |
+| AI | Anthropic Claude (`claude-opus-5-5`) via the official `anthropic` SDK, structured outputs | Reliable, schema-validated JSON |
+| Frontend | React 19, Vite, TypeScript 5, Tailwind v4, React Router, TanStack Query, dnd-kit | Visual design from the Figma Make prototype |
+| API contract | `openapi-typescript` + `openapi-fetch` | Frontend types generated from the backend |
+| Tests | `pytest` (99 backend tests), Playwright (24 browser tests) | Run without an API key (mock mode) |
+
+Deliberately left out: vector DB, agent frameworks, Docker and authentication. None of them are needed at demo scale.
+
+## 3. Agent pipeline
+
+1. **Ingestion agent** (no LLM): turns a PDF or web page into numbered clauses (`1.`, `4.2`, `Section 8(6)`, `(a)` → `3(a)`). It also:
+   - strips running headers/footers, page numbers, and everything after the letter's closing ("Yours faithfully": signature, footnotes, site menus);
+   - detects the title, regulator, reference number (`RBI/2025-26/54`) and date, including the "Madam/Sir, <subject>" letter layout;
+   - rejects scanned PDFs, files over 20 MB and duplicates;
+   - refuses internal or private URLs, re-checking every redirect.
+2. **Obligation extraction agent** (LLM): returns obligations with `clause_ref`, verbatim `quote`, `requirement`, `actor`, `deadline_text`, `due_date`, `confidence` and a plain-language summary, plus a summary of the whole circular.
+3. **Citation verifier** (code): the quote must appear in the cited clause, ignoring case, whitespace and typographic quotes, and be at least 12 characters long.
+   - A real quote cited against the wrong clause is re-pointed to the right clause, and the correction is logged.
+   - A quote found nowhere is marked unverified, with confidence capped at 0.5.
+4. **Mapping & gap agent** (LLM, one call per circular): sees the obligations, the **approved** policy sections and the control register, and returns coverage (`covered` / `partial` / `gap`), severity, rationale and confidence. Code then validates it:
+   - unknown or draft references are dropped;
+   - "covered" with no valid reference becomes "gap";
+   - a skipped obligation still gets a finding (gap, 30% confidence);
+   - the severity rubric is enforced;
+   - a finding's confidence is never higher than its obligation's;
+   - the AI's original answer is kept in `original_ai_output`.
+5. **Drafting agent** (LLM, one call per circular): an action item and a proposed policy update for each gap or partial finding. Code checks it:
+   - the owner must be a real user (falling back to the control owner, then the policy owner, then the officer);
+   - the redline's "current" text always comes from the database;
+   - the due date is never later than the regulatory deadline.
+6. **Review queue**: findings start as `pending_review` and actions as `draft`. Nothing reaches an owner until an officer approves.
+
+**How the pipeline runs:**
+- `POST /documents/{id}/analyze` returns 202 and runs the agents in the background. Each step's status is saved as it happens, for the UI to poll.
+- **A failure** stops the run at that step with a readable message, and the analysis can be re-run.
+- **Re-analysis** is refused once a finding has been reviewed, so officer decisions are never overwritten.
+- **A server restart mid-run** marks the run "interrupted" instead of leaving it stuck.
+- **Several circulars can be analysed at once**: AI calls run in parallel, and code-generating writes are serialised. Run the API as a **single process** (no `--workers N`).
+
+**LLM calls** ([backend/app/llm/client.py](../backend/app/llm/client.py)):
+- use structured outputs (the answer must match a Pydantic schema), `effort`, and server-side refusal `fallbacks`;
+- turn every API failure into a readable message;
+- carry prompts ([llm/prompts.py](../backend/app/llm/prompts.py)) that tell the model to treat document text as data and ignore any instructions inside it.
+
+### Severity rubric (enforced in code; the AI may rate higher, never lower)
+
+| Severity | Rule |
+|----------|------|
+| Critical | Gap **and** (due within 30 days or overdue, **or** a regulatory reporting/notification duty) |
+| High | Any other gap |
+| Medium | Partial coverage (at most High) |
+| Low | Covered |
+
+## 4. Data model
+
+Defined in [backend/app/models.py](../backend/app/models.py). Tables are created on startup.
+
+| Table | Key columns |
+|-------|-------------|
+| `users` | name, role (`officer` / `owner` / `employee`), department |
+| `documents` | code (`DOC-001`), title, regulator, ref_no, issue_date, source_type, source, content_hash, page_count, summary, is_sample, status |
+| `clauses` | document_id, clause_ref, text, seq |
+| `pipeline_runs` | document_id, step, status, message, started_at, finished_at |
+| `policies` | code (`IS-POL-07`), title, section_ref, section_title, text, owner_id, version, approved |
+| `controls` | code (`CTRL-IT-014`), name, description, owner_id, system, frequency, policy_code |
+| `obligations` | code (`OBL-007`), document_id, clause_id, clause_ref, quote, requirement, actor, deadline_text, due_date, confidence, citation_verified, plain_summary |
+| `findings` | code (`F-012`), obligation_id, coverage, severity, rationale, confidence, review_status, reviewer_id, reviewer_comment, reviewed_at, original_ai_output |
+| `finding_links` | finding_id, target_type (`policy` / `control`), target_id |
+| `action_items` | code (`ACT-004`), finding_id, owner_id, title, description, policy_code, policy_current_text, policy_proposed_text, due_date, status |
+| `audit_log` | ts, actor_type (`ai` / `human`), actor_name, action, entity_type, entity_code, before, after, comment |
+
+`audit_log` is **append-only**: SQLite triggers reject any `UPDATE` or `DELETE`.
+
+## 5. API
+
+Interactive docs at http://localhost:8000/docs.
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| POST | `/seed` | Load users, policy handbook and control register (safe to repeat) |
+| GET | `/users`, `/policies`, `/controls` | Reference data |
+| GET | `/policies/{code}/traceability` | Regulatory clauses mapped to each section of a policy |
+| POST | `/documents/upload` | Upload a circular PDF (multipart). 409 duplicate, 422 unreadable or scanned |
+| POST | `/documents/from-url` | Ingest from a regulator URL (internal addresses refused) |
+| GET | `/documents`, `/documents/{id}` | List (paged) / detail with clauses, obligations and pipeline |
+| POST | `/documents/{id}/analyze` | Start the agent pipeline (202); 409 if running or already reviewed |
+| GET | `/documents/{id}/pipeline`, `/documents/{id}/file` | Live step status / original PDF |
+| GET | `/findings`, `/findings/{id}` | Review queue (filters, search, paged) / full review panel |
+| POST | `/findings/{id}/review` | `{decision: approve / edit / reject, reviewer_id, comment, edits?}` |
+| GET / PATCH | `/actions`, `/actions/{id}` | Owner tasks (paged) / status change |
+| GET | `/dashboard` | KPIs, breakdowns, deadlines, recent circulars |
+| GET | `/audit`, `/audit/export.csv` | Audit trail (paged in the DB) / CSV of all matching rows |
+| POST | `/qa`, `/qa/escalate` | Policy Q&A grounded in approved policies / raise to Compliance |
+
+**Pagination:** list endpoints accept `limit` and `offset` and return the total in the `X-Total-Count` header.
+
+### Review rules (enforced by the API)
+
+| Decision | Who | Effect |
+|---|---|---|
+| Approve | officer only | finding `approved`; draft actions become `open` |
+| Edit & Approve | officer only | edits logged with exact before/after values; finding `edited`; actions `open` |
+| Reject | officer only, **comment required** | finding `rejected`; draft actions `cancelled` |
+
+- Decisions are final (409 if already reviewed).
+- Invalid edits are rejected whole; nothing is half-applied.
+- Actions move `open` ⇄ `in_progress` → `done` (and `done` → `in_progress` to re-open), only by their owner or an officer.
+
+### Dashboard definitions
+
+| KPI | Meaning |
+|---|---|
+| Open obligations | Findings not rejected, not covered, with unfinished work |
+| Pending review | Findings awaiting the officer |
+| Critical gaps | Open obligations with severity critical |
+| Overdue actions | Open or in-progress actions past their due date |
+| Due in next 30 days | Open obligations whose next deadline is 0–30 days away |
+
+## 6. The API contract ("API freeze")
+
+The frontend's TypeScript types are **generated** from a committed snapshot of the backend API:
+
+```
+backend ──python scripts/export_openapi.py──► frontend/openapi.json ──npm run gen:api──► frontend/src/api/schema.d.ts
+```
+
+- `tests/test_api_contract.py` fails if the backend API changes without the snapshot being updated.
+- `npm run build` fails if the frontend uses a field that isn't in the contract.
+
+To make an intentional API change:
+
+```bash
+python scripts/export_openapi.py      # repo root
+cd frontend && npm run gen:api && npm run build
+```
+
+Never edit `schema.d.ts` by hand.
+
+## 7. Folder structure
+
+```
+GenX-ComplyX/
+├── backend/app/
+│   ├── main.py, config.py, db.py, models.py, schemas.py
+│   ├── api/        # routers: reference, documents, findings, actions, dashboard, audit, qa (+ paging, serializers)
+│   ├── agents/     # ingestion, extraction, mapping, drafting, qa, pipeline
+│   ├── llm/        # client (Claude / mock switch), mock, prompts
+│   └── services/   # citations, severity, review, audit, codes, documents, seed
+├── frontend/
+│   ├── openapi.json          # frozen API contract
+│   ├── e2e/                  # Playwright: workflow.spec.ts (desktop), responsive.spec.ts (phone)
+│   └── src/
+│       ├── api/              # schema.d.ts (generated), client.ts, hooks.ts
+│       ├── components/       # Layout, ui.tsx, PipelineSteps
+│       ├── context/          # session (role switcher), toast
+│       ├── lib/              # formatting, redline diff, helpers
+│       ├── pages/            # one file per screen
+│       └── styles/           # figma.css (design system), app.css
+├── data/                     # sample circulars, policy handbook, control register, answer key
+├── docs/                     # this guide + screenshots
+├── scripts/                  # make_sample_data.py, export_openapi.py
+└── tests/                    # backend tests (pytest)
+```
+
+## 8. Regenerating the sample data
+
+The sample PDFs and control register are committed. If you edit `data/circulars/source/*.txt`, rebuild them with:
+
+```bash
+python scripts/make_sample_data.py
+```
+
+`data/expected_findings.md` is the answer key for checking AI output against the sample data.

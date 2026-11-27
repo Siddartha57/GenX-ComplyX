@@ -1,48 +1,52 @@
-/**
- * Phase 7 placeholder: proves the frontend is wired to the frozen API with full typing.
- * Phase 8 replaces this with the real screens (from the Figma Make design).
- */
-import { useQuery } from "@tanstack/react-query";
-import { api, API_BASE_URL, unwrap, type Dashboard } from "@/api/client";
+import { Component, type ReactNode } from "react";
+import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
+import Layout from "@/components/Layout";
+import { Empty } from "@/components/ui";
+import ActionItems from "@/pages/ActionItems";
+import AskPolicy from "@/pages/AskPolicy";
+import AuditTrail from "@/pages/AuditTrail";
+import CircularDetail from "@/pages/CircularDetail";
+import Circulars from "@/pages/Circulars";
+import Dashboard from "@/pages/Dashboard";
+import Ingest from "@/pages/Ingest";
+import Policies from "@/pages/Policies";
+import ReviewQueue from "@/pages/ReviewQueue";
+import Search from "@/pages/Search";
+
+/** Keeps one broken screen from blanking the whole app. */
+class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) { return { error }; }
+  render() {
+    if (this.state.error)
+      return (
+        <Empty icon="!" title="This screen hit an unexpected error" text={this.state.error.message}>
+          <button className="secondary" onClick={() => { this.setState({ error: null }); window.location.assign("/"); }}>Back to dashboard</button>
+        </Empty>
+      );
+    return this.props.children;
+  }
+}
 
 export default function App() {
-  const health = useQuery({ queryKey: ["health"], queryFn: () => unwrap(api.GET("/health")) });
-  const dashboard = useQuery<Dashboard>({ queryKey: ["dashboard"], queryFn: () => unwrap(api.GET("/dashboard")) });
-
   return (
-    <main className="mx-auto max-w-3xl p-8 font-sans">
-      <h1 className="text-2xl font-semibold text-navy">ComplyX</h1>
-      <p className="mb-6 text-slate-500">API connection check: the real UI arrives in Phase 8.</p>
-
-      <section className="rounded-lg border bg-white p-4 shadow-sm">
-        <h2 className="mb-2 font-medium">Backend ({API_BASE_URL})</h2>
-        {health.isPending && <p>Connecting…</p>}
-        {health.isError && <p className="text-sev-critical">✗ {health.error.message}</p>}
-        {health.data && (
-          <p className="text-teal">
-            ✓ Connected: LLM mode <b>{String(health.data.llm_mode)}</b>, model {String(health.data.model)}
-          </p>
-        )}
-      </section>
-
-      {dashboard.data && (
-        <section className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
-          {(
-            [
-              ["Open obligations", dashboard.data.open_obligations],
-              ["Pending review", dashboard.data.pending_review],
-              ["Critical gaps", dashboard.data.critical_gaps],
-              ["Overdue actions", dashboard.data.overdue_actions],
-              ["Due ≤ 30 days", dashboard.data.due_next_30_days],
-            ] as const
-          ).map(([label, value]) => (
-            <div key={label} className="rounded-lg border bg-white p-3 shadow-sm">
-              <div className="text-2xl font-semibold">{value}</div>
-              <div className="text-xs text-slate-500">{label}</div>
-            </div>
-          ))}
-        </section>
-      )}
-    </main>
+    <BrowserRouter>
+      <Routes>
+        <Route element={<Layout />}>
+          <Route index element={<ErrorBoundary><Dashboard /></ErrorBoundary>} />
+          <Route path="ingest" element={<ErrorBoundary><Ingest /></ErrorBoundary>} />
+          <Route path="circulars" element={<ErrorBoundary><Circulars /></ErrorBoundary>} />
+          <Route path="circulars/:id" element={<ErrorBoundary><CircularDetail /></ErrorBoundary>} />
+          <Route path="review" element={<ErrorBoundary><ReviewQueue /></ErrorBoundary>} />
+          <Route path="review/:findingId" element={<ErrorBoundary><ReviewQueue /></ErrorBoundary>} />
+          <Route path="actions" element={<ErrorBoundary><ActionItems /></ErrorBoundary>} />
+          <Route path="policies" element={<ErrorBoundary><Policies /></ErrorBoundary>} />
+          <Route path="audit" element={<ErrorBoundary><AuditTrail /></ErrorBoundary>} />
+          <Route path="ask" element={<ErrorBoundary><AskPolicy /></ErrorBoundary>} />
+          <Route path="search" element={<ErrorBoundary><Search /></ErrorBoundary>} />
+          <Route path="*" element={<Empty icon="?" title="Page not found"><Link className="primary" to="/">Go to dashboard</Link></Empty>} />
+        </Route>
+      </Routes>
+    </BrowserRouter>
   );
 }

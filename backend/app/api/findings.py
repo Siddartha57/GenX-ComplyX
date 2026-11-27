@@ -1,13 +1,14 @@
 """Review queue: list findings, open one, approve / edit / reject it."""
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import Coverage, Document, Finding, Obligation, ReviewStatus, Severity
 from ..schemas import FindingDetail, FindingListItem, ReviewIn
 from ..services.review import ReviewError, review_finding
+from .paging import Page
 from .serializers import finding_detail, finding_item, finding_query
 
 router = APIRouter(prefix="/findings", tags=["review"])
@@ -17,29 +18,38 @@ _SEVERITY_RANK = {Severity.critical: 0, Severity.high: 1, Severity.medium: 2, Se
 
 @router.get("", response_model=list[FindingListItem])
 def list_findings(
+    response: Response,
     review_status: ReviewStatus | None = None,
     severity: Severity | None = None,
     coverage: Coverage | None = None,
     regulator: str | None = None,
     document_id: int | None = None,
+    q: str | None = Query(None, max_length=200, description="Search code, requirement, clause, circular"),
+    page: Page = Depends(),
     db: Session = Depends(get_db),
 ):
-    """Review queue. Sorted: pending first, then most severe, then earliest due date."""
-    q = finding_query().join(Finding.obligation).join(Obligation.document)
+    """Review queue. Sorted: pending first, then most severe, then earliest due date.
+    Paginated with limit/offset; total in the X-Total-Count header."""
+    query = finding_query().join(Finding.obligation).join(Obligation.document)
     if review_status:
-        q = q.where(Finding.review_status == review_status)
+        query = query.where(Finding.review_status == review_status)
     if severity:
-        q = q.where(Finding.severity == severity)
+        query = query.where(Finding.severity == severity)
     if coverage:
-        q = q.where(Finding.coverage == coverage)
+        query = query.where(Finding.coverage == coverage)
     if regulator:
-        q = q.where(Document.regulator == regulator)
+        query = query.where(Document.regulator == regulator)
     if document_id:
-        q = q.where(Obligation.document_id == document_id)
-    items = [finding_item(f) for f in db.scalars(q).unique()]
+        query = query.where(Obligation.document_id == document_id)
+    items = [finding_item(f) for f in db.scalars(query).unique()]
+    if q and q.strip():
+        needle = q.strip().lower()
+        items = [f for f in items if needle in " ".join(
+            [f.code, f.obligation_code, f.requirement, f.clause_ref, f.document.code, f.document.title,
+             f.document.regulator]).lower()]
     items.sort(key=lambda f: (f.review_status != ReviewStatus.pending_review, _SEVERITY_RANK[f.severity],
                               f.due_date or date.max, f.id))
-    return items
+    return page.apply(items, response)
 
 
 def _get(db: Session, finding_id: int) -> Finding:

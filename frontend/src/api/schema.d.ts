@@ -13,7 +13,8 @@ export interface paths {
         };
         /**
          * List Actions
-         * @description Owners' task list. Draft actions (finding not yet approved) are hidden unless include_drafts=true.
+         * @description Owners' task list, earliest due first. Draft actions (finding not yet approved) are hidden
+         *     unless include_drafts=true. Paginated with limit/offset; total in the X-Total-Count header.
          */
         get: operations["list_actions_actions_get"];
         put?: never;
@@ -50,7 +51,8 @@ export interface paths {
         };
         /**
          * List Audit
-         * @description Newest first.
+         * @description Newest first. Paged in the database (the trail grows with every AI step and decision);
+         *     total matching rows in the X-Total-Count header.
          */
         get: operations["list_audit_audit_get"];
         put?: never;
@@ -68,7 +70,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Export Csv */
+        /**
+         * Export Csv
+         * @description Exports ALL matching rows (not just one page).
+         */
         get: operations["export_csv_audit_export_csv_get"];
         put?: never;
         post?: never;
@@ -119,7 +124,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Documents */
+        /**
+         * List Documents
+         * @description Newest first. Paginated with limit/offset; total in the X-Total-Count header.
+         */
         get: operations["list_documents_documents_get"];
         put?: never;
         post?: never;
@@ -248,6 +256,7 @@ export interface paths {
         /**
          * List Findings
          * @description Review queue. Sorted: pending first, then most severe, then earliest due date.
+         *     Paginated with limit/offset; total in the X-Total-Count header.
          */
         get: operations["list_findings_findings_get"];
         put?: never;
@@ -1209,6 +1218,12 @@ export interface operations {
                 owner_id?: number | null;
                 status?: components["schemas"]["ActionStatus"] | null;
                 include_drafts?: boolean;
+                /** @description Search code, title, finding, clause */
+                q?: string | null;
+                /** @description Page size (omit for all) */
+                limit?: number | null;
+                /** @description Rows to skip */
+                offset?: number;
             };
             header?: never;
             path?: never;
@@ -1294,7 +1309,10 @@ export interface operations {
                 action?: string | null;
                 date_from?: string | null;
                 date_to?: string | null;
+                /** @description Search entity, actor, action, comment */
+                q?: string | null;
                 limit?: number;
+                offset?: number;
             };
             header?: never;
             path?: never;
@@ -1331,6 +1349,7 @@ export interface operations {
                 action?: string | null;
                 date_from?: string | null;
                 date_to?: string | null;
+                q?: string | null;
             };
             header?: never;
             path?: never;
@@ -1398,7 +1417,15 @@ export interface operations {
     };
     list_documents_documents_get: {
         parameters: {
-            query?: never;
+            query?: {
+                regulator?: string | null;
+                /** @description Search title, reference, code */
+                q?: string | null;
+                /** @description Page size (omit for all) */
+                limit?: number | null;
+                /** @description Rows to skip */
+                offset?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1412,6 +1439,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocumentOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1629,6 +1665,12 @@ export interface operations {
                 coverage?: components["schemas"]["Coverage"] | null;
                 regulator?: string | null;
                 document_id?: number | null;
+                /** @description Search code, requirement, clause, circular */
+                q?: string | null;
+                /** @description Page size (omit for all) */
+                limit?: number | null;
+                /** @description Rows to skip */
+                offset?: number;
             };
             header?: never;
             path?: never;

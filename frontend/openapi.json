@@ -2067,7 +2067,7 @@
   "paths": {
     "/actions": {
       "get": {
-        "description": "Owners' task list. Draft actions (finding not yet approved) are hidden unless include_drafts=true.",
+        "description": "Owners' task list, earliest due first. Draft actions (finding not yet approved) are hidden\nunless include_drafts=true. Paginated with limit/offset; total in the X-Total-Count header.",
         "operationId": "list_actions_actions_get",
         "parameters": [
           {
@@ -2110,6 +2110,58 @@
               "default": false,
               "title": "Include Drafts",
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Search code, title, finding, clause",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Search code, title, finding, clause",
+              "title": "Q"
+            }
+          },
+          {
+            "description": "Page size (omit for all)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Page size (omit for all)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "Rows to skip",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Rows to skip",
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
             }
           }
         ],
@@ -2205,7 +2257,7 @@
     },
     "/audit": {
       "get": {
-        "description": "Newest first.",
+        "description": "Newest first. Paged in the database (the trail grows with every AI step and decision);\ntotal matching rows in the X-Total-Count header.",
         "operationId": "list_audit_audit_get",
         "parameters": [
           {
@@ -2307,6 +2359,25 @@
             }
           },
           {
+            "description": "Search entity, actor, action, comment",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Search entity, actor, action, comment",
+              "title": "Q"
+            }
+          },
+          {
             "in": "query",
             "name": "limit",
             "required": false,
@@ -2315,6 +2386,17 @@
               "maximum": 2000,
               "minimum": 1,
               "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
               "type": "integer"
             }
           }
@@ -2353,6 +2435,7 @@
     },
     "/audit/export.csv": {
       "get": {
+        "description": "Exports ALL matching rows (not just one page).",
         "operationId": "export_csv_audit_export_csv_get",
         "parameters": [
           {
@@ -2452,6 +2535,23 @@
               ],
               "title": "Date To"
             }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
           }
         ],
         "responses": {
@@ -2523,7 +2623,78 @@
     },
     "/documents": {
       "get": {
+        "description": "Newest first. Paginated with limit/offset; total in the X-Total-Count header.",
         "operationId": "list_documents_documents_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "regulator",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Regulator"
+            }
+          },
+          {
+            "description": "Search title, reference, code",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Search title, reference, code",
+              "title": "Q"
+            }
+          },
+          {
+            "description": "Page size (omit for all)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Page size (omit for all)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "Rows to skip",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Rows to skip",
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -2538,6 +2709,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "List Documents",
@@ -2796,7 +2977,7 @@
     },
     "/findings": {
       "get": {
-        "description": "Review queue. Sorted: pending first, then most severe, then earliest due date.",
+        "description": "Review queue. Sorted: pending first, then most severe, then earliest due date.\nPaginated with limit/offset; total in the X-Total-Count header.",
         "operationId": "list_findings_findings_get",
         "parameters": [
           {
@@ -2877,6 +3058,58 @@
                 }
               ],
               "title": "Document Id"
+            }
+          },
+          {
+            "description": "Search code, requirement, clause, circular",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Search code, requirement, clause, circular",
+              "title": "Q"
+            }
+          },
+          {
+            "description": "Page size (omit for all)",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Page size (omit for all)",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "Rows to skip",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Rows to skip",
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
             }
           }
         ],

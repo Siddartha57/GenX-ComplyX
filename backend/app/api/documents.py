@@ -1,7 +1,7 @@
 """Circular ingestion and retrieval endpoints."""
 from datetime import date
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -13,6 +13,7 @@ from ..db import get_db
 from ..models import Document, Obligation, ReviewStatus, SourceType
 from ..schemas import DocumentDetail, DocumentOut, FromUrlIn, ObligationOut, PipelineStepOut
 from ..services.documents import DuplicateDocument, store_document
+from .paging import Page
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -95,12 +96,25 @@ def ingest_from_url(body: FromUrlIn, db: Session = Depends(get_db)):
 
 
 @router.get("", response_model=list[DocumentOut])
-def list_documents(db: Session = Depends(get_db)):
-    docs = db.scalars(select(Document).order_by(Document.id.desc()).options(
+def list_documents(
+    response: Response,
+    regulator: str | None = None,
+    q: str | None = Query(None, max_length=200, description="Search title, reference, code"),
+    page: Page = Depends(),
+    db: Session = Depends(get_db),
+):
+    """Newest first. Paginated with limit/offset; total in the X-Total-Count header."""
+    query = select(Document).order_by(Document.id.desc()).options(
         selectinload(Document.clauses),
         selectinload(Document.obligations).selectinload(Obligation.finding),
-    )).all()
-    return [DocumentOut.model_validate(d).model_copy(update=_counts(d)) for d in docs]
+    )
+    if regulator:
+        query = query.where(Document.regulator == regulator)
+    docs = db.scalars(query).all()
+    if q and q.strip():
+        needle = q.strip().lower()
+        docs = [d for d in docs if needle in f"{d.code} {d.title} {d.ref_no} {d.regulator}".lower()]
+    return page.apply([DocumentOut.model_validate(d).model_copy(update=_counts(d)) for d in docs], response)
 
 
 @router.get("/{doc_id}", response_model=DocumentDetail)

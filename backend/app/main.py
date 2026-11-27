@@ -39,6 +39,8 @@ app.add_middleware(
     allow_origins=settings.cors_origin_list,
     allow_methods=["*"],
     allow_headers=["*"],
+    # let the browser read the pagination total and download filenames
+    expose_headers=["X-Total-Count", "Content-Disposition"],
 )
 for module in (reference, documents, findings, actions, dashboard, audit, qa):
     app.include_router(module.router)

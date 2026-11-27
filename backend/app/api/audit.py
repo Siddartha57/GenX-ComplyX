@@ -4,20 +4,25 @@ import io
 import json
 from datetime import date, datetime, time, timezone
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import ActorType, AuditLog
 from ..schemas import AuditOut
+from .paging import TOTAL_HEADER
 
 router = APIRouter(prefix="/audit", tags=["audit"])
 
 
-def _query(entity_code, entity_type, actor_type, action, date_from, date_to):
+def _query(entity_code, entity_type, actor_type, action, date_from, date_to, search=None):
     q = select(AuditLog).order_by(AuditLog.id.desc())
+    if search and search.strip():
+        like = f"%{search.strip()}%"
+        q = q.where(or_(AuditLog.entity_code.ilike(like), AuditLog.actor_name.ilike(like),
+                        AuditLog.comment.ilike(like), AuditLog.action.ilike(like)))
     if entity_code:
         q = q.where(AuditLog.entity_code == entity_code)
     if entity_type:
@@ -35,17 +40,23 @@ def _query(entity_code, entity_type, actor_type, action, date_from, date_to):
 
 @router.get("", response_model=list[AuditOut])
 def list_audit(
+    response: Response,
     entity_code: str | None = None,
     entity_type: str | None = None,
     actor_type: ActorType | None = None,
     action: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    q: str | None = Query(None, max_length=200, description="Search entity, actor, action, comment"),
     limit: int = Query(200, ge=1, le=2000),
+    offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
 ):
-    """Newest first."""
-    return db.scalars(_query(entity_code, entity_type, actor_type, action, date_from, date_to).limit(limit)).all()
+    """Newest first. Paged in the database (the trail grows with every AI step and decision);
+    total matching rows in the X-Total-Count header."""
+    base = _query(entity_code, entity_type, actor_type, action, date_from, date_to, q)
+    response.headers[TOTAL_HEADER] = str(db.scalar(select(func.count()).select_from(base.order_by(None).subquery())))
+    return db.scalars(base.limit(limit).offset(offset)).all()
 
 
 @router.get("/export.csv", response_class=StreamingResponse)
@@ -56,9 +67,11 @@ def export_csv(
     action: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    q: str | None = Query(None, max_length=200),
     db: Session = Depends(get_db),
 ):
-    rows = db.scalars(_query(entity_code, entity_type, actor_type, action, date_from, date_to)).all()
+    """Exports ALL matching rows (not just one page)."""
+    rows = db.scalars(_query(entity_code, entity_type, actor_type, action, date_from, date_to, q)).all()
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["id", "timestamp_utc", "actor_type", "actor", "action", "entity_type", "entity",

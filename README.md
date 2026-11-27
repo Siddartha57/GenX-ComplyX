@@ -1,388 +1,326 @@
 # ComplyX — AI Regulatory Change & Compliance Copilot
 
-ComplyX is an agentic AI system for regulated Indian companies. It reads new regulatory circulars (RBI, SEBI, IRDAI, DPDP Act 2023), pulls out the obligations in each one, maps them to the company's internal policies and controls, finds the gaps, and drafts an action plan for the owners of those policies and controls.
+ComplyX helps compliance teams at regulated Indian companies keep up with new regulations. You give it a circular from **RBI, SEBI, IRDAI or MeitY (DPDP Act 2023)** as a PDF or a web link, and it:
 
-Every finding cites the exact clause it comes from and carries a confidence score. Nothing is acted on until a **compliance officer approves, edits, or rejects it**, and every one of those decisions goes into an audit trail.
+1. **Reads the circular** and splits it into numbered clauses.
+2. **Extracts every obligation**: what must be done, by whom, and by when. Each one quotes the exact clause it comes from, and that quote is checked automatically.
+3. **Compares each obligation with your internal policies and controls** and flags gaps, with a severity and a due date.
+4. **Drafts the fix**: an action item for the right owner and a proposed policy wording change.
+5. **Waits for a compliance officer** to approve, edit or reject every finding. Nothing reaches an owner without sign-off, and every step is recorded in an audit trail.
 
-> Built for a designathon. The design favours simple, reliable parts that are easy to demo and explain.
+It also includes an **employee Q&A assistant** ("Can we store customer data in Google Sheets?") that answers only from approved policies.
 
----
+> The app runs fully **offline in demo mode**, with no API key needed. Add an Anthropic API key to use real AI (see [Using real AI](#using-real-ai-optional)).
 
-## 1. Features
-
-| # | Capability | Where it lives |
-|---|------------|----------------|
-| 1 | Ingest circulars from **PDF upload** or **regulator URL** | `backend/app/agents/ingestion.py` |
-| 2 | Split each circular into **numbered clauses** (each gets a citation ID) | `ingestion.py` |
-| 3 | **Obligation extraction**: what must be done, by whom, and by when | `agents/extraction.py` |
-| 4 | **Citation verification**: the quote must appear word for word in the cited clause | `services/citations.py` |
-| 5 | **Mapping** of obligations to policy sections and controls | `agents/mapping.py` |
-| 6 | **Gap analysis**: covered / partial / gap, with severity and due date | `agents/mapping.py` |
-| 7 | **Auto-drafted** policy updates and action items for the owners | `agents/drafting.py` |
-| 8 | Plain-language **change summary** for each circular | `agents/extraction.py` |
-| 9 | **Compliance dashboard**: open obligations, severity, overdue items | `api/dashboard.py`, `frontend/src/pages/Dashboard.tsx` |
-| 10 | **Officer review**: approve / edit / reject each finding | `api/findings.py`, `frontend/src/pages/ReviewQueue.tsx` |
-| 11 | **Append-only audit trail** of every AI output and human decision | `services/audit.py` |
-| 12 | *(Bonus)* **Employee Q&A** that answers only from approved policies | `agents/qa.py` |
-
----
-
-## 2. Architecture
-
-```
-            ┌──────────── React + Vite + TypeScript UI (frontend/, port 5173) ────────────────┐
-            │ Dashboard │ Ingest │ Circulars │ Review queue │ Actions │ Policies │ Audit │ Q&A │
-            └──────────────────────────────────┬──────────────────────────────────────────────┘
-                                               │ REST (JSON)
-            ┌──────────────────────────────────▼──────────────────────────────────────────────┐
-            │                         FastAPI backend (backend/app)                           │
-            │                                                                                 │
-            │   Pipeline orchestrator (agents/pipeline.py) — plain Python, runs in order:     │
-            │                                                                                 │
-            │   ① Ingestion ──► ② Obligation  ──► ③ Mapping & Gap ──► ④ Drafting ──► Review   │
-            │     agent           extraction       agent               agent        queue     │
-            │   (pypdf/bs4,       agent (LLM)      (LLM + policy &     (LLM)        (human)   │
-            │    no LLM)            │              control register)                         │
-            │                       ▼                                                         │
-            │              Citation verifier (code: quote ⊂ clause text?)                     │
-            │                                                                                 │
-            │   LLM client (llm/client.py) ── mode=claude → Anthropic API (structured output)│
-            │                              └─ mode=mock   → deterministic heuristics (offline)│
-            │                                                                                 │
-            │   Audit service — every AI output + every human action → audit_log              │
-            └──────────────────────────────────┬──────────────────────────────────────────────┘
-                                               │ SQLAlchemy
-                                      ┌────────▼────────┐
-                                      │  SQLite (file)  │
-                                      └─────────────────┘
-```
-
-### Agent flow (what happens when a circular is analysed)
-
-1. **Ingestion agent** (no LLM): pulls text from the PDF or web page and splits it into clauses on numbered headings (`1.`, `4.2`, `Section 8(6)`, `(a)` → `3(a)`). Each clause is stored with a stable `clause_ref`. It also:
-   - strips running headers/footers and page numbers, plus everything after the letter's closing ("Yours faithfully": signature, footnotes, site menus);
-   - detects the title, regulator, reference number (`RBI/2025-26/54`) and date, including the standard "Madam/Sir, <subject>" letter layout;
-   - rejects scanned PDFs with no text layer, files over 20 MB and duplicates;
-   - for URLs, refuses internal or private addresses and re-checks every redirect.
-2. **Obligation extraction agent** (LLM): receives the clause list and returns a JSON list of obligations. Each one has `clause_ref`, `quote`, `requirement`, `actor`, `deadline`, `confidence`, and a plain-language summary. A JSON schema constrains the output.
-3. **Citation verifier** (code): checks that `quote` appears word for word in the cited clause, ignoring case, whitespace and typographic quotes, and that it is at least 12 characters long. If the quote is real but the AI cited the wrong clause, it is re-pointed to the correct clause and the correction is logged. If the quote appears nowhere, the obligation is marked `citation_verified = false` and its confidence is capped at 0.5. Duplicate obligations are dropped. This is the main defence against hallucinated citations.
-
-   **LLM calls** ([backend/app/llm/client.py](backend/app/llm/client.py)) use structured outputs, so Claude's answer is constrained to the Pydantic schema. Each call sets `effort` and server-side refusal `fallbacks`. Every API failure (bad key, rate limit, refusal, cut-off answer) becomes a clear message shown in the pipeline step. The prompts tell the model to treat circular text as data and ignore any instructions inside it.
-4. **Mapping & gap agent** (LLM, one call per circular): sees all obligations, the **approved** policy sections and the control register. These are small enough to fit in the prompt, so no vector DB is needed. It returns, for each obligation, the matching policy sections and controls, a coverage status (`covered` / `partial` / `gap`), severity, rationale, and confidence. Code then validates the result:
-   - unknown or draft policy references and unknown controls are dropped and noted;
-   - "covered" with no valid reference becomes "gap";
-   - an obligation the AI skipped still gets a finding (gap, confidence 0.3);
-   - the severity rubric below is enforced;
-   - the finding's confidence is never higher than its obligation's;
-   - the AI's untouched answer is kept in `original_ai_output`.
-5. **Drafting agent** (LLM, one call per circular): for each `partial` or `gap` finding, drafts an action item and a proposed policy update. Code checks the result:
-   - the owner must be a real user, otherwise it falls back to the control owner, then the policy owner, then the compliance officer;
-   - the redline's "current" text is always read from the database;
-   - the due date is never later than the regulatory deadline.
-   Covered findings get no action.
-6. **Review queue**: every finding starts as `pending_review` and every action as `draft`. Action items only become `open` and visible to owners after an officer **approves** or **edits** the finding. A **rejected** finding closes its draft actions.
-
-**Running the pipeline:** `POST /documents/{id}/analyze` returns at once (202), and the agents run in the background. Each step's status and message (for example "5/5 citations verified" or "4 gaps, 0 partial, 1 covered") is saved as it happens, so the UI can poll `GET /documents/{id}/pipeline`.
-- **A failure** stops the run at that step with a readable message, and the analysis can be re-run.
-- **Re-analysis** replaces earlier results, but is refused once any finding has been reviewed, so officer decisions are never overwritten.
-- **A server restart mid-run** marks the run "interrupted" instead of leaving it stuck.
-- **Several circulars at once** are fine: AI calls run in parallel, and only the short database writes are serialised. The API must run as a **single process**; don't use `--workers N`.
-
-### Severity rubric (given to the LLM, then enforced in code)
-
-| Severity | Rule |
-|----------|------|
-| Critical | Gap, **and** (deadline ≤ 30 days **or** it is a regulatory reporting/breach-notification obligation) |
-| High | Gap with a later deadline or no deadline |
-| Medium | Partial coverage |
-| Low | Covered; only the documentation or reference needs an update |
-
----
-
-## 3. Tech stack
-
-| Layer | Choice | Why |
-|-------|--------|-----|
-| Language | Python 3.11+ | One language end to end |
-| API | FastAPI + Uvicorn | Fast to build, auto docs at `/docs` |
-| DB | SQLite via SQLAlchemy 2 | Zero setup, single file, easy to reset |
-| PDF / web parsing | `pypdf`, `httpx`, `beautifulsoup4` | Light, pure Python |
-| Spreadsheet | `openpyxl` | Reads the control register `.xlsx` |
-| LLM | Anthropic Claude (`claude-opus-5-5`) via the official `anthropic` SDK, structured outputs | Reliable JSON extraction |
-| UI | React + Vite + TypeScript, Tailwind + shadcn/ui, React Router, TanStack Query, Recharts, dnd-kit, lucide-react | Same stack as the Figma Make prototype, so its code can be reused |
-| API contract | `openapi-typescript` (generates TS types from `/openapi.json`) | Frontend fails to compile if the API changes |
-| Tests | `pytest` (backend, mock mode, no API key needed); `tsc` + `vite build` (frontend) | Repeatable checks |
-
-Deliberately left out: vector DB, LangChain/agent frameworks, Docker, and auth. None of them are needed at demo scale.
-
----
-
-## 4. Folder structure
-
-```
-GenX-ComplyX/
-├── README.md
-├── requirements.txt
-├── .env.example                 # copy to .env
-├── backend/
-│   └── app/
-│       ├── main.py              # FastAPI app, router registration, startup (create tables)
-│       ├── config.py            # settings read from .env
-│       ├── db.py                # engine, session, Base
-│       ├── models.py            # SQLAlchemy tables
-│       ├── schemas.py           # Pydantic request/response + LLM output schemas
-│       ├── api/
-│       │   ├── reference.py     # /seed, /users, /policies (+ traceability), /controls
-│       │   ├── serializers.py   # DB rows → API shapes (shared)
-│       │   ├── documents.py     # upload, ingest URL, list, analyse
-│       │   ├── findings.py      # list findings, review (approve/edit/reject)
-│       │   ├── actions.py       # list/update action items
-│       │   ├── dashboard.py     # summary metrics
-│       │   ├── audit.py         # audit log
-│       │   └── qa.py            # employee Q&A (bonus)
-│       ├── agents/
-│       │   ├── ingestion.py     # PDF/URL → text → clauses
-│       │   ├── extraction.py    # clauses → obligations (+ summary)
-│       │   ├── mapping.py       # obligation → policies/controls → gap + severity
-│       │   ├── drafting.py      # gap → action item + policy update draft
-│       │   ├── qa.py            # grounded Q&A over approved policies
-│       │   └── pipeline.py      # runs ②→③→④ for a document
-│       ├── llm/
-│       │   ├── client.py        # Claude call wrapper (structured output) + mode switch
-│       │   ├── mock.py          # offline deterministic fallback
-│       │   └── prompts.py       # all system prompts in one place
-│       └── services/
-│           ├── citations.py     # quote-in-clause verification
-│           ├── audit.py         # write audit entries
-│           ├── codes.py         # readable codes: DOC-001, OBL-007, F-012, ACT-004 (+ write lock)
-│           ├── severity.py      # severity rubric enforced in code
-│           ├── review.py        # officer decisions + action status rules
-│           ├── documents.py     # store an ingested circular (+ duplicate detection)
-│           └── seed.py          # load policy handbook + control register
-├── frontend/                    # React 19 + Vite + TypeScript 5 + Tailwind v4
-│   ├── package.json             # exact dependency versions (package-lock.json pins the rest)
-│   ├── openapi.json             # FROZEN API contract (exported from the backend)
-│   ├── vite.config.ts           # "@/..." import alias (shadcn / Figma Make convention)
-│   └── src/
-│       ├── api/                 # schema.d.ts (GENERATED) + client.ts (typed fetch client)
-│       ├── lib/utils.ts         # cn() class-name helper
-│       ├── components/          # shared UI (citation chip, confidence pill, severity tag…)
-│       └── pages/               # Dashboard, Ingest, Circulars, ReviewQueue, Actions,
-│                                #   Policies, AuditTrail, AskPolicy
-├── data/
-│   ├── circulars/               # 4 sample circular PDFs (generated)
-│   │   └── source/              # editable .txt sources the PDFs are rendered from
-│   ├── policy_handbook.md       # mock internal policy handbook (7 policies, 21 sections)
-│   ├── control_register.xlsx    # mock control register (12 controls, generated)
-│   └── expected_findings.md     # answer key for checking the AI output
-├── scripts/
-│   ├── make_sample_data.py      # builds the sample PDFs + control register
-│   └── export_openapi.py        # writes the API contract to frontend/openapi.json
-└── tests/
-    ├── test_ingestion.py
-    ├── test_citations.py
-    ├── test_pipeline.py         # end to end in mock mode
-    └── test_review.py           # approve/edit/reject + audit trail
-```
-
----
-
-## 5. Data model (SQLite)
-
-Defined in [backend/app/models.py](backend/app/models.py).
-
-| Table | Key columns |
-|-------|-------------|
-| `users` | id, name, role (`officer` / `owner` / `employee`), department |
-| `documents` | id, code (`DOC-001`), title, regulator, ref_no, issue_date, source_type (`pdf` / `url`), source, content_hash (duplicate detection), page_count, summary (JSON bullets), is_sample, status (`ingested` / `analysing` / `analysed` / `error`) |
-| `clauses` | id, document_id, clause_ref, text, seq |
-| `pipeline_runs` | id, document_id, step (`ingestion` / `extraction` / `citation_check` / `mapping` / `drafting`), status, message, started_at, finished_at |
-| `policies` | id, code (`IS-POL-07`), title, section_ref, section_title, text, owner_id, version, approved |
-| `controls` | id, code (`CTRL-IT-014`), name, description, owner_id, system, frequency, policy_code |
-| `obligations` | id, code (`OBL-007`), document_id, clause_id, clause_ref, quote, requirement, actor, deadline_text, due_date, confidence, citation_verified, plain_summary |
-| `findings` | id, code (`F-012`), obligation_id, coverage (`covered` / `partial` / `gap`), severity, rationale, confidence, review_status (`pending_review` / `approved` / `edited` / `rejected`), reviewer_id, reviewer_comment, reviewed_at, original_ai_output (JSON) |
-| `finding_links` | finding_id, target_type (`policy` / `control`), target_id |
-| `action_items` | id, code (`ACT-004`), finding_id, owner_id, title, description, policy_code, policy_current_text, policy_proposed_text, due_date, status (`draft` / `open` / `in_progress` / `done` / `cancelled`) |
-| `audit_log` | id, ts, actor_type (`ai` / `human`), actor_name, action, entity_type, entity_code, before (JSON), after (JSON), comment |
-
-`audit_log` is append-only. SQLite triggers make the database itself reject any `UPDATE` or `DELETE` on it.
-
----
-
-## 6. API
-
-Interactive docs: `http://localhost:8000/docs`
-
-| Method | Path | Purpose |
-|--------|------|---------|
-| POST | `/seed` | Load users, the policy handbook and the control register (idempotent) |
-| GET | `/users` | List users (filter by `role`), used for the owner/reviewer dropdowns and the role switcher |
-| GET | `/policies` | Policy handbook grouped by policy, with sections and linked-finding counts |
-| GET | `/controls` | Control register with owners and linked-finding counts |
-| POST | `/documents/upload` | Upload a circular PDF (multipart: `file`; optional `regulator`, `title`, `ref_no`, `issue_date`, auto-detected if empty). 409 if already ingested, 422 if unreadable (e.g. scanned). |
-| POST | `/documents/from-url` | Ingest a circular from a regulator URL (PDF or HTML). Internal or private addresses are refused. |
-| GET | `/documents` | List circulars with clause/obligation/pending-review counts |
-| GET | `/documents/{id}` | Circular with clauses, obligations, summary and pipeline status |
-| GET | `/documents/{id}/pipeline` | Status of each agent step (polled by the progress strip) |
-| GET | `/documents/{id}/file` | Download the original uploaded PDF |
-| POST | `/documents/{id}/analyze` | Start extraction → citation check → mapping → drafting in the background (202). 409 if already running or already reviewed. |
-| GET | `/policies/{code}/traceability` | Which regulatory clauses map to each section of a policy (reverse traceability) |
-| GET | `/findings` | Review queue: filter by `review_status`, `severity`, `coverage`, `regulator`, `document_id`. Pending first, then most severe, then earliest due. |
-| GET | `/findings/{id}` | Review panel: source clause text, obligation, mapped policies and controls, gap rationale, draft actions with redline, AI's original output |
-| POST | `/findings/{id}/review` | `{decision: approve / edit / reject, reviewer_id, comment, edits?}` (see the review rules below) |
-| GET | `/actions` | Owners' tasks: filter by `owner_id`, `status`. Drafts are hidden unless `include_drafts=true`. |
-| PATCH | `/actions/{id}` | `{status: open / in_progress / done, actor_id, comment}`. Owner or officer only. |
-| GET | `/dashboard` | KPIs, counts by severity/coverage/regulator, upcoming deadlines, recent circulars |
-| GET | `/audit` | Audit trail, newest first. Filter by `entity_code`, `entity_type`, `actor_type`, `action`, `date_from`, `date_to`. |
-| GET | `/audit/export.csv` | Same filters, as a CSV download that opens correctly in Excel |
-| POST | `/qa` | `{question, user_id?}` → answer from **approved** policies only, with citations. Returns `not_covered` when nothing applies. |
-| POST | `/qa/escalate` | "Raise to Compliance": records an unanswered question in the audit trail |
-
-### Review rules (enforced by the API)
-
-| Decision | Who | Effect |
-|---|---|---|
-| **Approve** | officer only | finding `approved`; its draft actions become `open` and appear in the owners' task lists |
-| **Edit & Approve** | officer only | the officer's changes (coverage, severity, rationale; action owner, title, due date, policy text) are applied and logged with exact before/after values; finding `edited`; actions `open` |
-| **Reject** | officer only, **comment required** | finding `rejected`; its draft actions `cancelled` |
-
-- A decision is final: reviewing a finding that has already been reviewed returns 409.
-- Invalid edits are rejected as a whole and nothing is half-applied. That includes a non-owner as assignee, an action belonging to a different finding, or an "edit" that changes nothing.
-- Action status can only be changed by the action's owner or an officer, via `open` ⇄ `in_progress` → `done`, and `done` → `in_progress` to re-open. Draft and cancelled actions are locked.
-
-### Dashboard definitions
-
-| KPI | Meaning |
+| Dashboard | Review Queue |
 |---|---|
-| Open obligations | Findings that are not rejected, not "covered", and still have unfinished work |
-| Pending review | Findings awaiting the compliance officer |
-| Critical gaps | Open obligations with severity critical |
-| Overdue actions | Open or in-progress actions past their due date |
-| Due in next 30 days | Open obligations whose next deadline is 0–30 days away |
+| ![Dashboard](docs/screenshots/dashboard.png) | ![Review Queue](docs/screenshots/review-queue.png) |
+| **Action Items (drag & drop)** | **Works on phones** |
+| ![Action Items](docs/screenshots/action-items.png) | ![Mobile review](docs/screenshots/mobile-review.png) |
 
 ---
 
-## 7. Prerequisites
+## Contents
 
-- Python **3.11 or newer** (`python --version`)
-- Node.js **20 or newer** (`node --version`), for the frontend
-- Git
-- *(Optional, for real AI output)* An Anthropic API key from https://console.anthropic.com. Without a key the app runs in **mock mode**: deterministic heuristics, so the demo and tests still work offline.
+- [What you need](#what-you-need)
+- [Install and run (step by step)](#install-and-run-step-by-step)
+- [Your first demo (5 minutes)](#your-first-demo-5-minutes)
+- [Starting the app again later](#starting-the-app-again-later)
+- [Using real AI (optional)](#using-real-ai-optional)
+- [Configuration](#configuration)
+- [Running the tests](#running-the-tests)
+- [Troubleshooting](#troubleshooting)
+- [Project structure](#project-structure)
+- [About the sample data](#about-the-sample-data)
+- [Limitations](#limitations)
 
 ---
 
-## 8. Installation
+## What you need
+
+Install these first. Check each one by running its command in a terminal.
+
+| Tool | Version | Check with | Download |
+|------|---------|------------|----------|
+| **Git** | any recent | `git --version` | https://git-scm.com/downloads |
+| **Python** | **3.11 or newer** | `python --version` (macOS/Linux: `python3 --version`) | https://www.python.org/downloads/ |
+| **Node.js** | **22 LTS** recommended (minimum 20.19) | `node --version` | https://nodejs.org/ |
+
+> **Windows users, two things:**
+> 1. When installing Python, tick **"Add python.exe to PATH"** on the first screen of the installer.
+> 2. **Clone into a short folder path**, such as `C:\Projects\GenX-ComplyX`. One of the Python libraries has very long internal file names. Inside deep folders (OneDrive, `Documents\...\...`) Windows' 260-character path limit breaks the install with *"Could not install packages due to an OSError … Long Path support"*. If you must use a deep folder, [enable long paths](#troubleshooting) once instead.
+
+You do **not** need a database server, Docker or an API key.
+
+---
+
+## Install and run (step by step)
+
+The app has two parts that run at the same time:
+
+| Part | What it is | Address |
+|------|-----------|---------|
+| **Backend** | Python API that does the analysis and stores the data | http://localhost:8000 |
+| **Frontend** | The website you use | http://localhost:5173 |
+
+Steps 1–4 are a **one-time setup**. Choose the commands for your system: **Windows (PowerShell)** or **macOS / Linux (Terminal)**.
+
+### Step 1 — Clone the repository
+
+Open a terminal in the folder where you keep projects (Windows: a short path such as `C:\Projects`), then run:
+
+```bash
+git clone https://github.com/Siddartha57/GenX-ComplyX.git
+cd GenX-ComplyX
+```
+
+All the commands below are run from inside this `GenX-ComplyX` folder unless a step says otherwise.
+
+### Step 2 — Set up the backend (Python)
+
+Create an isolated Python environment, install the dependencies, and create your settings file.
 
 **Windows (PowerShell)**
 ```powershell
-cd GenX-ComplyX
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-Copy-Item .env.example .env      # then edit .env
+Copy-Item .env.example .env
 ```
 
 **macOS / Linux**
 ```bash
-cd GenX-ComplyX
-python -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env
 ```
 
-## 9. Environment variables (`.env`)
+After activation your prompt starts with `(.venv)`.
 
-| Variable | Default | Meaning |
-|----------|---------|---------|
-| `LLM_MODE` | `mock` | `claude` = use the Anthropic API; `mock` = offline heuristics |
-| `ANTHROPIC_API_KEY` | — | Required when `LLM_MODE=claude` |
-| `LLM_MODEL` | `claude-opus-5-5` | Model ID |
-| `LLM_EFFORT` | `high` | Reasoning depth: `low` / `medium` / `high` / `xhigh` / `max` |
+> **Windows: if `Activate.ps1` gives "running scripts is disabled on this system"**, run this once, then try again:
+> `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned`
 
-> The names are `LLM_*`, not `CLAUDE_*`, on purpose: tools such as Claude Code export `CLAUDE_*` variables into the shell, and those would silently override these settings.
-| `DATABASE_URL` | `<repo>/complyx.db` | Database URL (SQLite by default) |
-| `CORS_ORIGINS` | `http://localhost:5173,…` | Frontend origins allowed to call the API |
-| `VITE_API_BASE_URL` (in `frontend/.env`) | `http://localhost:8000` | Address the React UI uses to reach the API |
+### Step 3 — Set up the frontend (Node.js)
 
-## 10. Database setup
-
-No manual step is needed: tables are created when the API starts. To reset, stop the API and delete `complyx.db`.
-
-The sample data files are already in the repo. Rebuild them only if you edit the sources:
-
-```powershell
-python scripts/make_sample_data.py     # rebuilds data/circulars/*.pdf and data/control_register.xlsx
+```bash
+cd frontend
+npm ci
+cd ..
 ```
 
-Then load the reference data (users, policy handbook, control register) into the database. This is safe to run any number of times:
+`npm ci` installs the exact library versions recorded in `package-lock.json`. It takes a minute or two the first time.
 
-```powershell
-curl.exe -X POST http://localhost:8000/seed
-# → {"users":6,"policies":7,"policy_sections":21,"controls":12}
+### Step 4 — Check the installation (optional, recommended)
+
+```bash
+pytest -q
 ```
 
-## 11. Running
+You should see **`99 passed`**. This runs the backend test suite in demo mode and takes about 30 seconds. With the virtual environment active, this command is the same on every system.
 
-Use two terminals, both with the virtual environment activated:
+### Step 5 — Start the backend (Terminal 1)
 
-```powershell
-# Terminal 1 — API
-uvicorn backend.app.main:app --reload --port 8000
+In the terminal where the virtual environment is active (`(.venv)` in the prompt):
 
-# Terminal 2 — UI (first time only: npm install; Copy-Item .env.example .env)
+```bash
+uvicorn backend.app.main:app --port 8000
+```
+
+Wait for `Uvicorn running on http://127.0.0.1:8000`. **Keep this terminal open.**
+
+To check it: http://localhost:8000/health should show `{"status":"ok", ...}`.
+
+### Step 6 — Start the frontend (Terminal 2)
+
+Open a **second** terminal in the `GenX-ComplyX` folder:
+
+```bash
 cd frontend
 npm run dev
 ```
 
-Open the UI at http://localhost:5173 and the API docs at http://localhost:8000/docs.
+Wait for `Local: http://localhost:5173/`. **Keep this terminal open too.**
 
-## 12. Testing
+### Step 7 — Open the app
 
+Go to **http://localhost:5173** in your browser (Chrome, Edge, Firefox or Safari).
+
+On the first visit, click **Load reference data** on the Dashboard. This loads the sample company's policy handbook, control register and users. Then follow [Your first demo](#your-first-demo-5-minutes).
+
+To stop the app, press `Ctrl + C` in both terminals.
+
+---
+
+## Your first demo (5 minutes)
+
+ComplyX uses a fictional company, **Acme FinServ Ltd.**, with 4 sample circulars in [`data/circulars/`](data/circulars/).
+
+The **role switcher** at the top right changes who you are:
+- **Compliance Officer** (Priya Menon): sees everything and approves findings;
+- **Control Owner** (e.g. Rahul Verma): sees and updates their own tasks;
+- **Employee** (Karan Mehta): can only use the policy assistant.
+
+1. **Ingest Circulars** → click the upload box, choose `data/circulars/02_rbi_cyber_incident_reporting.pdf`, then click **Upload & analyse**. Watch the 5 AI agents run: reading, extracting obligations, verifying citations, mapping to policies, and drafting actions. Repeat for the other 3 PDFs if you like.
+2. **Circulars** → open the circular. You'll see a plain-language summary, the original text with obligation clauses highlighted, and the extracted obligations. Click an obligation to jump to its source clause.
+3. **Review Queue** → each finding shows:
+   - the source clause, with a ✓ when the quote was verified against it;
+   - the obligation: what, who, and by when;
+   - the matching policy and control;
+   - the gap and its severity;
+   - the drafted action, with the policy change as a redline.
+
+   Then choose:
+   - **Approve**;
+   - **Edit & Approve** to change the severity, owner, due date or policy text;
+   - **Reject**, which needs a comment.
+4. **Action Items** → approved work appears on a board. **Drag** a card from *Open* to *In Progress*. Switch the role to **Control Owner** to see one person's tasks.
+5. **Dashboard** → the counts, severity chart, coverage chart and deadlines (overdue in red) reflect what you just did.
+6. **Audit Trail** → every AI step and human decision with before/after values. Click a row for details, or **Export CSV**.
+7. **Policies & Controls** → open a policy to see which regulatory clauses depend on it.
+8. **Ask Policy** → switch the role to **Employee** and ask *"Can we store customer data in Google Sheets?"* The answer is **No**, with links to the policy sections. Ask something no policy covers and click **Raise to Compliance**.
+
+You can also ingest a **real circular from a regulator website**: in Ingest Circulars, choose **From regulator URL** and paste a circular link from rbi.org.in, sebi.gov.in and so on.
+
+---
+
+## Starting the app again later
+
+You don't need to repeat the setup. Open two terminals in the `GenX-ComplyX` folder:
+
+**Terminal 1 — backend**
 ```powershell
-pytest -q                 # backend: all tests run in mock mode, no API key needed
+.\.venv\Scripts\Activate.ps1                     # macOS/Linux: source .venv/bin/activate
+uvicorn backend.app.main:app --port 8000
+```
+
+**Terminal 2 — frontend**
+```bash
 cd frontend
-npm run build             # frontend: type-check against the API contract + production build
+npm run dev
 ```
 
-### API contract (the "API freeze")
+Then open http://localhost:5173. Your data is kept in `complyx.db`.
 
-The frontend's TypeScript types are **generated** from a committed snapshot of the backend API, so the two can't drift apart:
+**To start over with an empty database:** stop the backend, delete `complyx.db` (and the `data/uploads/` folder), start the backend again, and click **Load reference data**.
+
+---
+
+## Using real AI (optional)
+
+By default ComplyX runs in **demo (mock) mode**. Simple built-in rules stand in for the AI, so it works offline and gives the same results every time. To use **Anthropic's Claude** instead:
+
+1. Create an API key at https://console.anthropic.com.
+2. Open the `.env` file in the `GenX-ComplyX` folder and set:
+   ```ini
+   LLM_MODE=claude
+   ANTHROPIC_API_KEY=sk-ant-...your key...
+   ```
+3. Restart the backend (`Ctrl + C`, then start it again).
+
+The left sidebar shows which mode is active (`AI: mock` or `AI: claude`). Each analysis makes a few API calls, which are billed to your Anthropic account.
+
+> Keep your key private. `.env` is listed in `.gitignore`, so it is never committed.
+
+---
+
+## Configuration
+
+**Backend:** settings live in `.env` in the project root (copied from [`.env.example`](.env.example)). The defaults work as they are.
+
+| Setting | Default | What it does |
+|---------|---------|--------------|
+| `LLM_MODE` | `mock` | `mock` = offline demo mode, `claude` = real AI |
+| `ANTHROPIC_API_KEY` | *(empty)* | Your Anthropic key, needed only when `LLM_MODE=claude` |
+| `LLM_MODEL` | `claude-opus-5-5` | Which Claude model to use |
+| `LLM_EFFORT` | `high` | How hard the AI thinks: `low`, `medium`, `high`, `xhigh`, `max` |
+| `DATABASE_URL` | `complyx.db` in the project folder | Where data is stored (SQLite) |
+| `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Web addresses allowed to call the backend |
+
+**Frontend (optional):** copy `frontend/.env.example` to `frontend/.env` only if the backend is **not** at `http://localhost:8000`:
+
+| Setting | Default | What it does |
+|---------|---------|--------------|
+| `VITE_API_BASE_URL` | `http://localhost:8000` | Where the website finds the backend |
+
+> Settings are named `LLM_*`, not `CLAUDE_*`, on purpose. Some tools set `CLAUDE_*` variables in your terminal, and those would otherwise override your settings.
+
+---
+
+## Running the tests
+
+Backend tests (no API key needed):
+```bash
+pytest -q                              # expect: 99 passed
+```
+
+Frontend type-check and production build:
+```bash
+cd frontend
+npm run build
+```
+
+Browser tests: the whole workflow clicked through in a real Chrome, on desktop and phone screen sizes.
+```bash
+cd frontend
+npx playwright install chromium        # first time only (downloads a test browser)
+npm run test:e2e                       # expect: 24 passed
+```
+
+The browser tests start their own servers on ports 8001 and 5174 with a **temporary** database. They never touch your data, and they can run while your own copy of the app is open.
+
+---
+
+## Troubleshooting
+
+| Problem | Fix |
+|---------|-----|
+| `python` is not recognised (Windows) | Reinstall Python and tick **"Add python.exe to PATH"**, or use `py` instead of `python`. |
+| `python: command not found` (macOS/Linux) | Use `python3` instead of `python`. |
+| `pip install` fails with *"OSError … Long Path support"* (Windows) | The project folder path is too long. Either clone into a short folder such as `C:\Projects\GenX-ComplyX` (delete `.venv` and redo Step 2), or enable long paths once in an **Administrator** PowerShell: `New-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" -Name LongPathsEnabled -Value 1 -PropertyType DWORD -Force`, then restart the terminal. |
+| `ModuleNotFoundError: No module named 'anthropic.types.shared'` | A previous install was cut off by the path-length problem above. Fix it as above, then delete `.venv` and redo Step 2. |
+| "running scripts is disabled" when activating (Windows) | Run `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned`, then activate again. |
+| `ModuleNotFoundError` when starting the backend | The virtual environment isn't active. Activate it (Step 2), then run the command again **from the `GenX-ComplyX` folder**, not from inside `backend/`. |
+| The website says **"Cannot reach the ComplyX API"** | The backend isn't running. Start it (Step 5) and check http://localhost:8000/health. |
+| `npm ci` fails or Vite won't start | Check `node --version` is 20.19 or newer (22 LTS recommended), then delete `frontend/node_modules` and run `npm ci` again. |
+| "Port 8000 / 5173 is already in use" | Another copy is still running. Close the other terminal, or stop the process using that port. |
+| Dashboard shows a **Load reference data** card | Normal on first run. Click it. |
+| "This circular was already ingested" | Each circular can be added once. Use **Open existing circular**, or start over with an empty database. |
+| "Could not parse PDF — scanned image detected" | The PDF is a scanned image with no text. Use a text-based PDF (one where you can select text). |
+| Changed the backend port | Set `VITE_API_BASE_URL` in `frontend/.env` and add the frontend address to `CORS_ORIGINS` in `.env`. |
+| Real AI: "API key is missing or invalid" | Check `ANTHROPIC_API_KEY` in `.env` and restart the backend. |
+
+---
+
+## Project structure
 
 ```
-backend (FastAPI) ──export──► frontend/openapi.json ──npm run gen:api──► frontend/src/api/schema.d.ts
+GenX-ComplyX/
+├── backend/app/        Python API: AI agents, review rules, audit trail
+├── frontend/           React website (Vite + TypeScript + Tailwind)
+├── data/               Sample circulars, policy handbook, control register
+├── docs/               Architecture guide and screenshots
+├── scripts/            Helpers to regenerate sample data and the API contract
+├── tests/              Backend tests
+├── requirements.txt    Python dependencies
+└── .env.example        Settings template (copy to .env)
 ```
 
-- `tests/test_api_contract.py` fails if the backend API changes but the snapshot wasn't updated.
-- `npm run build` fails if the frontend uses a field or endpoint that isn't in the contract.
+For how it works inside (agent pipeline, citation checking, severity rules, data model, full API list, review rules), see **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
 
-To make an **intentional** API change:
+Once the backend is running, interactive API documentation is at http://localhost:8000/docs.
 
-```powershell
-python scripts/export_openapi.py     # 1. update the snapshot (repo root)
-cd frontend; npm run gen:api         # 2. regenerate the TypeScript types
-npm run build                        # 3. fix whatever the compiler reports
-```
+---
 
-Never edit `schema.d.ts` by hand. All API calls go through the typed client in [frontend/src/api/client.ts](frontend/src/api/client.ts).
+## About the sample data
 
-## 13. Demo walkthrough
+- **Circulars**: the 4 PDFs in `data/circulars/` are short **sample excerpts written for this demo**. They follow the themes of real regulations (RBI KYC, RBI and SEBI cyber security, the DPDP Act 2023) and every page is marked **"SAMPLE — not an official regulatory document"**.
+- **Company**: Acme FinServ Ltd. and all its people, policies and controls are **fictional**.
+- **Real circulars**: to try one, upload the official PDF or paste its link from the regulator's website. The process is the same.
 
-1. **Setup** → run `POST /seed` (or use the UI button) to load the policy handbook, control register, and users.
-2. **Ingest** → upload the 4 sample PDFs from `data/circulars/` (or paste a regulator URL).
-3. **Circulars** → pick one → *Analyze*. You'll see the plain-language summary, the clauses, and the extracted obligations, each with its clause citation, confidence, and a ✅/⚠️ citation-verified badge.
-4. **Review queue** → for each finding, see the obligation, the cited clause text, the mapped policy/control, the gap, the severity, and the draft action. Then **Approve / Edit / Reject** it with a comment.
-5. **Action items** → approved actions appear under their owners. Move them to *In progress* or *Done*.
-6. **Dashboard** → open obligations by severity, overdue items, and what's due in the next 30 days.
-7. **Audit trail** → every AI output and human decision, with before/after values.
-8. **Ask policy** *(bonus)* → "Can we store customer data in this tool?" The answer cites approved policy sections only.
+## Limitations
 
-## 14. Sample data note
-
-The PDFs in `data/circulars/` are **short sample excerpts written for this demo**. They paraphrase the themes of real regulations (RBI KYC Master Direction, RBI/SEBI cyber-security frameworks, DPDP Act 2023 breach notification and consent) and are clearly marked "SAMPLE — not an official document". For a real evaluation, drop official PDFs from rbi.org.in, sebi.gov.in, irdai.gov.in, or meity.gov.in into the upload screen; the pipeline is the same.
-
-## 15. Limitations
-
-- The clause splitter relies on numbered headings. Scanned (image-only) PDFs need OCR, which is not included.
-- Mapping puts the whole handbook and register in the prompt. That works for tens of policies; a larger handbook would need retrieval.
-- There are no user logins. The reviewer name is typed in, which is fine for a demo but not for production.
+- **Scanned PDFs** (images of text) are not supported. There is no OCR.
+- **There is no login.** The role switcher decides who you act as. The backend enforces what each role can do, but anyone can pick any role, which suits a demo but not production use.
+- **Mapping puts the whole policy handbook into the AI prompt.** That suits tens of policies; a very large handbook would need a search step.
+- **Run the backend as a single process** (the default command above). Don't add `--workers`.
