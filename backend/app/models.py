@@ -130,7 +130,9 @@ class Document(Base):
     ref_no: Mapped[str] = mapped_column(String(120), default="")
     issue_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     source_type: Mapped[SourceType] = mapped_column(_enum(SourceType))
-    source: Mapped[str] = mapped_column(String(1000))                   # file path or URL
+    source: Mapped[str] = mapped_column(String(1000))                   # original filename or URL
+    content_hash: Mapped[str] = mapped_column(String(64), index=True, default="")  # sha256 → duplicate detection
+    page_count: Mapped[int] = mapped_column(Integer, default=0)
     summary: Mapped[list[str]] = mapped_column(JSON, default=list)      # plain-language bullets
     is_sample: Mapped[bool] = mapped_column(Boolean, default=False)
     status: Mapped[DocumentStatus] = mapped_column(_enum(DocumentStatus), default=DocumentStatus.ingested)

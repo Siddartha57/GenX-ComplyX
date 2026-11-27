@@ -59,7 +59,11 @@ Every finding cites the exact clause it comes from and carries a confidence scor
 
 ### Agent flow (what happens when a circular is analysed)
 
-1. **Ingestion agent** (no LLM): pulls text from the PDF or web page and splits it into clauses on numbered headings (`1.`, `4.2`, `Section 8(6)`, `(a)`). Each clause is stored with a stable `clause_ref`.
+1. **Ingestion agent** (no LLM): pulls text from the PDF or web page and splits it into clauses on numbered headings (`1.`, `4.2`, `Section 8(6)`, `(a)` → `3(a)`). Each clause is stored with a stable `clause_ref`. It also:
+   - strips running headers/footers and page numbers, plus everything after the letter's closing ("Yours faithfully": signature, footnotes, site menus);
+   - detects the title, regulator, reference number (`RBI/2025-26/54`) and date, including the standard "Madam/Sir, <subject>" letter layout;
+   - rejects scanned PDFs with no text layer, files over 20 MB and duplicates;
+   - for URLs, refuses internal or private addresses and re-checks every redirect.
 2. **Obligation extraction agent** (LLM): receives the clause list and returns a JSON list of obligations. Each one has `clause_ref`, `quote`, `requirement`, `actor`, `deadline`, `confidence`, and a plain-language summary. A JSON schema constrains the output.
 3. **Citation verifier** (code): checks that `clause_ref` exists and that `quote` appears in that clause's text, after whitespace normalisation. If either check fails, the obligation is marked `citation_verified = false` and its confidence is capped at 0.5. This is the main defence against hallucinated citations.
 4. **Mapping & gap agent** (LLM): for each obligation, sees the full policy handbook and control register (both small, so they fit in the prompt and no vector DB is needed). It returns the matching policy sections and controls, a coverage status (`covered` / `partial` / `gap`), severity, rationale, and confidence.
@@ -131,6 +135,8 @@ GenX-ComplyX/
 │       └── services/
 │           ├── citations.py     # quote-in-clause verification
 │           ├── audit.py         # write audit entries
+│           ├── codes.py         # readable codes: DOC-001, OBL-007, F-012, ACT-004
+│           ├── documents.py     # store an ingested circular (+ duplicate detection)
 │           └── seed.py          # load policy handbook + control register
 ├── frontend/                    # React + Vite app (built in Phase 8)
 │   ├── package.json
@@ -163,7 +169,7 @@ Defined in [backend/app/models.py](backend/app/models.py).
 | Table | Key columns |
 |-------|-------------|
 | `users` | id, name, role (`officer` / `owner` / `employee`), department |
-| `documents` | id, code (`DOC-001`), title, regulator, ref_no, issue_date, source_type (`pdf` / `url`), source, summary (JSON bullets), is_sample, status (`ingested` / `analysing` / `analysed` / `error`) |
+| `documents` | id, code (`DOC-001`), title, regulator, ref_no, issue_date, source_type (`pdf` / `url`), source, content_hash (duplicate detection), page_count, summary (JSON bullets), is_sample, status (`ingested` / `analysing` / `analysed` / `error`) |
 | `clauses` | id, document_id, clause_ref, text, seq |
 | `pipeline_runs` | id, document_id, step (`ingestion` / `extraction` / `citation_check` / `mapping` / `drafting`), status, message, started_at, finished_at |
 | `policies` | id, code (`IS-POL-07`), title, section_ref, section_title, text, owner_id, version, approved |
@@ -188,10 +194,12 @@ Interactive docs: `http://localhost:8000/docs`
 | GET | `/users` | List users (filter by `role`), used for the owner/reviewer dropdowns and the role switcher |
 | GET | `/policies` | Policy handbook grouped by policy, with sections and linked-finding counts |
 | GET | `/controls` | Control register with owners and linked-finding counts |
-| POST | `/documents/upload` | Upload a circular PDF (multipart: file, regulator, title) |
-| POST | `/documents/from-url` | Ingest a circular from a regulator URL (PDF or HTML) |
-| GET | `/documents` | List circulars |
-| GET | `/documents/{id}` | Circular with clauses, obligations, and summary |
+| POST | `/documents/upload` | Upload a circular PDF (multipart: `file`; optional `regulator`, `title`, `ref_no`, `issue_date`, auto-detected if empty). 409 if already ingested, 422 if unreadable (e.g. scanned). |
+| POST | `/documents/from-url` | Ingest a circular from a regulator URL (PDF or HTML). Internal or private addresses are refused. |
+| GET | `/documents` | List circulars with clause/obligation/pending-review counts |
+| GET | `/documents/{id}` | Circular with clauses, obligations, summary and pipeline status |
+| GET | `/documents/{id}/pipeline` | Status of each agent step (polled by the progress strip) |
+| GET | `/documents/{id}/file` | Download the original uploaded PDF |
 | POST | `/documents/{id}/analyze` | Run extraction → mapping → drafting |
 | GET | `/findings` | Filter by `review_status`, `severity`, `document_id` |
 | POST | `/findings/{id}/review` | `{decision: approve|edit|reject, reviewer, comment, edits?}` |
