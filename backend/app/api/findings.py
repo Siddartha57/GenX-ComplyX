@@ -5,13 +5,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import Coverage, Document, Finding, Obligation, ReviewStatus, Severity
+from ..models import Coverage, Document, Finding, Obligation, ReviewStatus, Severity, User
 from ..schemas import FindingDetail, FindingListItem, ReviewIn
 from ..services.review import ReviewError, review_finding
+from .deps import officer_only, staff
 from .paging import Page
 from .serializers import finding_detail, finding_item, finding_query
 
-router = APIRouter(prefix="/findings", tags=["review"])
+router = APIRouter(prefix="/findings", tags=["review"], dependencies=[Depends(staff)])
 
 _SEVERITY_RANK = {Severity.critical: 0, Severity.high: 1, Severity.medium: 2, Severity.low: 3}
 
@@ -69,11 +70,12 @@ def get_finding(finding_id: int, db: Session = Depends(get_db)):
              responses={403: {"description": "Reviewer is not a compliance officer"},
                         409: {"description": "Finding already reviewed"},
                         422: {"description": "Missing comment / invalid edits"}})
-def review(finding_id: int, body: ReviewIn, db: Session = Depends(get_db)):
+def review(finding_id: int, body: ReviewIn, db: Session = Depends(get_db),
+           officer: User = Depends(officer_only)):
     """Compliance officer decision: approve, edit (and approve) or reject."""
     finding = _get(db, finding_id)
     try:
-        review_finding(db, finding, body)
+        review_finding(db, finding, body, officer)
     except ReviewError as e:
         db.rollback()
         raise HTTPException(status_code=e.status_code, detail=e.message)

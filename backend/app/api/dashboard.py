@@ -17,10 +17,11 @@ from sqlalchemy.orm import Session, selectinload
 from ..db import get_db
 from ..models import ActionItem, ActionStatus, Coverage, Document, Finding, Obligation, ReviewStatus
 from ..schemas import DashboardOut, DeadlineItem, DocumentOut
+from .deps import staff
 from .documents import _counts
 from .serializers import ACTIVE_ACTION, finding_query
 
-router = APIRouter(tags=["dashboard"])
+router = APIRouter(tags=["dashboard"], dependencies=[Depends(staff)])
 
 
 def _is_open(f: Finding) -> bool:

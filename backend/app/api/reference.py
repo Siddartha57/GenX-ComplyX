@@ -1,4 +1,4 @@
-"""Reference data: seeding, users, policy handbook, control register."""
+"""Reference data: seeding, policy handbook, control register."""
 from collections import defaultdict
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..config import get_settings
 from ..db import get_db
-from ..models import Control, Finding, FindingLink, LinkTarget, Obligation, Policy, User, UserRole
+from ..models import Control, Finding, FindingLink, LinkTarget, Obligation, Policy, User
 from ..schemas import (
     ControlOut,
     DocumentBrief,
@@ -19,6 +19,7 @@ from ..schemas import (
     TraceSection,
     UserOut,
 )
+from .deps import officer_only, staff
 from ..services.seed import SeedError, seed_all
 
 router = APIRouter(tags=["reference data"])
@@ -34,8 +35,8 @@ def _link_counts(db: Session, target: LinkTarget) -> dict[int, int]:
 
 
 @router.post("/seed", response_model=SeedResult)
-def seed(db: Session = Depends(get_db)):
-    """Load users, the policy handbook and the control register. Safe to call repeatedly."""
+def seed(db: Session = Depends(get_db), _: User = Depends(officer_only)):
+    """Load the policy handbook and the control register (and any missing demo users). Safe to call repeatedly."""
     try:
         return seed_all(db, get_settings().data_dir)
     except (SeedError, FileNotFoundError) as e:
@@ -43,16 +44,8 @@ def seed(db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@router.get("/users", response_model=list[UserOut])
-def list_users(role: UserRole | None = None, db: Session = Depends(get_db)):
-    q = select(User).order_by(User.id)
-    if role:
-        q = q.where(User.role == role)
-    return db.scalars(q).all()
-
-
 @router.get("/policies", response_model=list[PolicyOut])
-def list_policies(db: Session = Depends(get_db)):
+def list_policies(db: Session = Depends(get_db), _: User = Depends(staff)):
     """Policy handbook grouped by policy code, sections in handbook order."""
     rows = db.scalars(select(Policy).options(selectinload(Policy.owner)).order_by(Policy.id)).all()
     counts = _link_counts(db, LinkTarget.policy)
@@ -75,7 +68,7 @@ def list_policies(db: Session = Depends(get_db)):
 
 
 @router.get("/policies/{code}/traceability", response_model=TraceabilityOut)
-def policy_traceability(code: str, db: Session = Depends(get_db)):
+def policy_traceability(code: str, db: Session = Depends(get_db), _: User = Depends(staff)):
     """Reverse traceability: which regulatory clauses map to each section of a policy."""
     sections = db.scalars(select(Policy).where(Policy.code == code).order_by(Policy.id)).all()
     if not sections:
@@ -96,7 +89,7 @@ def policy_traceability(code: str, db: Session = Depends(get_db)):
 
 
 @router.get("/controls", response_model=list[ControlOut])
-def list_controls(db: Session = Depends(get_db)):
+def list_controls(db: Session = Depends(get_db), _: User = Depends(staff)):
     rows = db.scalars(select(Control).options(selectinload(Control.owner)).order_by(Control.code)).all()
     counts = _link_counts(db, LinkTarget.control)
     result = []

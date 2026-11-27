@@ -196,10 +196,6 @@
       },
       "ActionUpdateIn": {
         "properties": {
-          "actor_id": {
-            "title": "Actor Id",
-            "type": "integer"
-          },
           "comment": {
             "default": "",
             "maxLength": 2000,
@@ -217,8 +213,7 @@
           }
         },
         "required": [
-          "status",
-          "actor_id"
+          "status"
         ],
         "title": "ActionUpdateIn",
         "type": "object"
@@ -648,6 +643,38 @@
         "title": "DeadlineItem",
         "type": "object"
       },
+      "DemoAccount": {
+        "properties": {
+          "department": {
+            "title": "Department",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "password": {
+            "title": "Password",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/UserRole"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "role",
+          "department",
+          "username",
+          "password"
+        ],
+        "title": "DemoAccount",
+        "type": "object"
+      },
       "DocumentBrief": {
         "properties": {
           "code": {
@@ -916,17 +943,6 @@
             "minLength": 5,
             "title": "Question",
             "type": "string"
-          },
-          "user_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "User Id"
           }
         },
         "required": [
@@ -1303,6 +1319,33 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "LoginIn": {
+        "properties": {
+          "password": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/UserRole",
+            "description": "Role selected on the login page; must match the account"
+          },
+          "username": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "password",
+          "role"
+        ],
+        "title": "LoginIn",
         "type": "object"
       },
       "ObligationDetail": {
@@ -1702,17 +1745,6 @@
             "minLength": 5,
             "title": "Question",
             "type": "string"
-          },
-          "user_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "User Id"
           }
         },
         "required": [
@@ -1795,15 +1827,10 @@
                 "type": "null"
               }
             ]
-          },
-          "reviewer_id": {
-            "title": "Reviewer Id",
-            "type": "integer"
           }
         },
         "required": [
-          "decision",
-          "reviewer_id"
+          "decision"
         ],
         "title": "ReviewIn",
         "type": "object"
@@ -1873,6 +1900,35 @@
         ],
         "title": "StepStatus",
         "type": "string"
+      },
+      "TokenOut": {
+        "properties": {
+          "access_token": {
+            "title": "Access Token",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "token_type": {
+            "const": "bearer",
+            "default": "bearer",
+            "title": "Token Type",
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserOut"
+          }
+        },
+        "required": [
+          "access_token",
+          "expires_at",
+          "user"
+        ],
+        "title": "TokenOut",
+        "type": "object"
       },
       "TraceItem": {
         "properties": {
@@ -1980,6 +2036,47 @@
         "title": "TraceabilityOut",
         "type": "object"
       },
+      "UserCreateIn": {
+        "properties": {
+          "department": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Department",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 2,
+            "title": "Name",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "Password",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/UserRole"
+          },
+          "username": {
+            "description": "Letters, digits, dot, dash or underscore",
+            "maxLength": 60,
+            "minLength": 3,
+            "pattern": "^[A-Za-z0-9._-]+$",
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "username",
+          "password",
+          "role"
+        ],
+        "title": "UserCreateIn",
+        "type": "object"
+      },
       "UserOut": {
         "properties": {
           "department": {
@@ -1990,19 +2087,36 @@
             "title": "Id",
             "type": "integer"
           },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
           },
           "role": {
             "$ref": "#/components/schemas/UserRole"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
           }
         },
         "required": [
           "id",
           "name",
           "role",
-          "department"
+          "department",
+          "username",
+          "is_active"
         ],
         "title": "UserOut",
         "type": "object"
@@ -2015,6 +2129,59 @@
         ],
         "title": "UserRole",
         "type": "string"
+      },
+      "UserUpdateIn": {
+        "properties": {
+          "department": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department"
+          },
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Active"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 8,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set a new password",
+            "title": "Password"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRole"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "UserUpdateIn",
+        "type": "object"
       },
       "ValidationError": {
         "properties": {
@@ -2056,6 +2223,13 @@
         "title": "ValidationError",
         "type": "object"
       }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "description": "Access token from POST /auth/login",
+        "scheme": "bearer",
+        "type": "http"
+      }
     }
   },
   "info": {
@@ -2067,7 +2241,7 @@
   "paths": {
     "/actions": {
       "get": {
-        "description": "Owners' task list, earliest due first. Draft actions (finding not yet approved) are hidden\nunless include_drafts=true. Paginated with limit/offset; total in the X-Total-Count header.",
+        "description": "Owners' task list, earliest due first. Draft actions (finding not yet approved) are hidden\nunless include_drafts=true. Control owners only ever see their own actions.\nPaginated with limit/offset; total in the X-Total-Count header.",
         "operationId": "list_actions_actions_get",
         "parameters": [
           {
@@ -2191,6 +2365,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "List Actions",
         "tags": [
           "actions"
@@ -2249,6 +2428,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Patch Action",
         "tags": [
           "actions"
@@ -2427,6 +2611,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "List Audit",
         "tags": [
           "audit"
@@ -2569,9 +2758,113 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Export Csv",
         "tags": [
           "audit"
+        ]
+      }
+    },
+    "/auth/demo-accounts": {
+      "get": {
+        "description": "Demo usernames/passwords shown on the login page (empty when SHOW_DEMO_ACCOUNTS=false).\nThese are the starting passwords; an officer may have changed them since.",
+        "operationId": "demo_accounts_auth_demo_accounts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DemoAccount"
+                  },
+                  "title": "Response Demo Accounts Auth Demo Accounts Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Demo Accounts",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "operationId": "login_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Wrong username or password"
+          },
+          "403": {
+            "description": "Account is not of the selected role, or deactivated"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Login",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/me": {
+      "get": {
+        "operationId": "me_auth_me_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Me",
+        "tags": [
+          "auth"
         ]
       }
     },
@@ -2594,6 +2887,11 @@
             "description": "Successful Response"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "List Controls",
         "tags": [
           "reference data"
@@ -2615,6 +2913,11 @@
             "description": "Successful Response"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Dashboard",
         "tags": [
           "dashboard"
@@ -2721,6 +3024,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "List Documents",
         "tags": [
           "documents"
@@ -2758,6 +3066,11 @@
             "description": "Unreadable or blocked URL"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Ingest From Url",
         "tags": [
           "documents"
@@ -2795,6 +3108,11 @@
             "description": "Unreadable file"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Upload Pdf",
         "tags": [
           "documents"
@@ -2837,6 +3155,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Get Document",
         "tags": [
           "documents"
@@ -2887,6 +3210,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Analyze",
         "tags": [
           "documents"
@@ -2922,6 +3250,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Download Original",
         "tags": [
           "documents"
@@ -2969,6 +3302,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Get Pipeline",
         "tags": [
           "documents"
@@ -3139,6 +3477,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "List Findings",
         "tags": [
           "review"
@@ -3182,6 +3525,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Get Finding",
         "tags": [
           "review"
@@ -3234,6 +3582,11 @@
             "description": "Missing comment / invalid edits"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Review",
         "tags": [
           "review"
@@ -3283,6 +3636,11 @@
             "description": "Successful Response"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "List Policies",
         "tags": [
           "reference data"
@@ -3326,6 +3684,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Policy Traceability",
         "tags": [
           "reference data"
@@ -3368,6 +3731,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Ask",
         "tags": [
           "policy Q&A"
@@ -3408,6 +3776,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Escalate",
         "tags": [
           "policy Q&A"
@@ -3416,7 +3789,7 @@
     },
     "/seed": {
       "post": {
-        "description": "Load users, the policy handbook and the control register. Safe to call repeatedly.",
+        "description": "Load the policy handbook and the control register (and any missing demo users). Safe to call repeatedly.",
         "operationId": "seed_seed_post",
         "responses": {
           "200": {
@@ -3430,6 +3803,11 @@
             "description": "Successful Response"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Seed",
         "tags": [
           "reference data"
@@ -3454,6 +3832,16 @@
                 }
               ],
               "title": "Role"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_inactive",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Inactive",
+              "type": "boolean"
             }
           }
         ],
@@ -3483,9 +3871,114 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "List Users",
         "tags": [
-          "reference data"
+          "users"
+        ]
+      },
+      "post": {
+        "operationId": "create_user_users_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserCreateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "Username or name already in use"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create User",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/users/{user_id}": {
+      "patch": {
+        "operationId": "update_user_users__user_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserUpdateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "User not found"
+          },
+          "422": {
+            "description": "No changes, or an officer locking themselves out"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update User",
+        "tags": [
+          "users"
         ]
       }
     }

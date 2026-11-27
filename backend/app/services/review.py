@@ -1,6 +1,7 @@
 """Compliance-officer decisions on findings, and owner updates on action items.
 
 Rules
+- The acting user is the logged-in user (from the JWT), never a value in the request body.
 - Only a user with role `officer` may review. A decision is final (pending_review only).
 - approve        -> finding `approved`, its draft actions become `open` (visible to owners)
 - edit (approve) -> officer's changes applied, finding `edited`, draft actions become `open`
@@ -66,7 +67,7 @@ def _apply_edits(db: Session, finding: Finding, edits: FindingEdits, reviewer: U
             raise ReviewError(422, f"Action {e.id} does not belong to finding {finding.code}")
         if e.owner_id is not None:
             owner = db.get(User, e.owner_id)
-            if owner is None or owner.role not in (UserRole.owner, UserRole.officer):
+            if owner is None or not owner.is_active or owner.role not in (UserRole.owner, UserRole.officer):
                 raise ReviewError(422, f"User {e.owner_id} cannot own action items")
         before = _snapshot(action, _ACTION_FIELDS)
         for field in _ACTION_FIELDS:
@@ -81,11 +82,10 @@ def _apply_edits(db: Session, finding: Finding, edits: FindingEdits, reviewer: U
     return changes
 
 
-def review_finding(db: Session, finding: Finding, body: ReviewIn) -> Finding:
+def review_finding(db: Session, finding: Finding, body: ReviewIn, reviewer: User) -> Finding:
     with write_lock:  # two officers clicking at once: the second sees the decision already made
         db.refresh(finding)
-        reviewer = db.get(User, body.reviewer_id)
-        if reviewer is None or reviewer.role != UserRole.officer:
+        if reviewer.role != UserRole.officer:
             raise ReviewError(403, "Only a compliance officer can review findings")
         if finding.review_status != ReviewStatus.pending_review:
             raise ReviewError(409, f"Finding {finding.code} was already {finding.review_status.value}")
@@ -133,11 +133,10 @@ _ALLOWED = {
 }
 
 
-def update_action(db: Session, action: ActionItem, status: ActionStatus, actor_id: int, comment: str) -> ActionItem:
+def update_action(db: Session, action: ActionItem, status: ActionStatus, actor: User, comment: str) -> ActionItem:
     with write_lock:
         db.refresh(action)
-        actor = db.get(User, actor_id)
-        if actor is None or (actor.role != UserRole.officer and actor.id != action.owner_id):
+        if actor.role != UserRole.officer and actor.id != action.owner_id:
             raise ReviewError(403, "Only the action's owner or a compliance officer can update it")
         if action.status in (ActionStatus.draft, ActionStatus.cancelled):
             reason = "is waiting for officer approval" if action.status == ActionStatus.draft else "was cancelled"

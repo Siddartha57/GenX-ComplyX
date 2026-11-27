@@ -4,9 +4,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from ..db import get_db
-from ..models import ActionItem, ActionStatus, Finding, Obligation
+from ..models import ActionItem, ActionStatus, Finding, Obligation, User, UserRole
 from ..schemas import ActionOut, ActionUpdateIn
 from ..services.review import ReviewError, update_action
+from .deps import staff
 from .paging import Page
 from .serializers import action_out
 
@@ -29,9 +30,13 @@ def list_actions(
     q: str | None = Query(None, max_length=200, description="Search code, title, finding, clause"),
     page: Page = Depends(),
     db: Session = Depends(get_db),
+    user: User = Depends(staff),
 ):
     """Owners' task list, earliest due first. Draft actions (finding not yet approved) are hidden
-    unless include_drafts=true. Paginated with limit/offset; total in the X-Total-Count header."""
+    unless include_drafts=true. Control owners only ever see their own actions.
+    Paginated with limit/offset; total in the X-Total-Count header."""
+    if user.role == UserRole.owner:
+        owner_id = user.id
     query = _query()
     if owner_id:
         query = query.where(ActionItem.owner_id == owner_id)
@@ -51,12 +56,13 @@ def list_actions(
 @router.patch("/{action_id}", response_model=ActionOut,
               responses={403: {"description": "Not the owner or an officer"},
                          409: {"description": "Transition not allowed"}})
-def patch_action(action_id: int, body: ActionUpdateIn, db: Session = Depends(get_db)):
+def patch_action(action_id: int, body: ActionUpdateIn, db: Session = Depends(get_db),
+                 user: User = Depends(staff)):
     action = db.scalars(_query().where(ActionItem.id == action_id)).first()
     if action is None:
         raise HTTPException(status_code=404, detail="Action not found")
     try:
-        update_action(db, action, ActionStatus(body.status), body.actor_id, body.comment)
+        update_action(db, action, ActionStatus(body.status), user, body.comment)
     except ReviewError as e:
         db.rollback()
         raise HTTPException(status_code=e.status_code, detail=e.message)

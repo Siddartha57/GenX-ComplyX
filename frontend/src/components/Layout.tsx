@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import type { UserRole } from "@/api/client";
 import { useDashboard, useHealth } from "@/api/hooks";
-import { roleLabel, useSession } from "@/context/session";
+import { roleHome, roleLabel, useSession } from "@/context/session";
 import { Avatar, Icon } from "./ui";
 
 type NavItem = { to: string; label: string; icon: string; roles: UserRole[] };
@@ -16,28 +16,31 @@ export const NAV: NavItem[] = [
   { to: "/policies", label: "Policies & Controls", icon: "shield", roles: ["officer", "owner"] },
   { to: "/audit", label: "Audit Trail", icon: "history", roles: ["officer", "owner"] },
   { to: "/ask", label: "Ask Policy", icon: "chat", roles: ALL },
+  { to: "/users", label: "Users", icon: "users", roles: ["officer"] },
 ];
+// pages reachable by link but not in the menu
+const EXTRA: NavItem[] = [{ to: "/search", label: "Search", icon: "search", roles: ["officer", "owner"] }];
 
 export function allowed(path: string, role: UserRole) {
-  const item = [...NAV].sort((a, b) => b.to.length - a.to.length)
+  const item = [...NAV, ...EXTRA].sort((a, b) => b.to.length - a.to.length)
     .find((n) => (n.to === "/" ? path === "/" : path.startsWith(n.to)));
   return !item || item.roles.includes(role);
 }
 
 export default function Layout() {
-  const { role, setRole, user, owners, setOwnerId } = useSession();
+  const { role, user, isStaff, isOfficer, logout } = useSession();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const navigate = useNavigate();
   const location = useLocation();
-  const dashboard = useDashboard();
+  const dashboard = useDashboard(isStaff);
   const health = useHealth();
   const pending = dashboard.data?.pending_review ?? 0;
 
   useEffect(() => { setOpen(false); window.scrollTo(0, 0); }, [location.pathname]);
-  // switching role away from a page that role can't use -> go to its home
+  // a page this role can't use (typed URL, old bookmark) -> the role's home page
   useEffect(() => {
-    if (!allowed(location.pathname, role)) navigate(role === "employee" ? "/ask" : "/", { replace: true });
+    if (!allowed(location.pathname, role)) navigate(roleHome[role], { replace: true });
   }, [role, location.pathname, navigate]);
 
   const onSearch = (e: FormEvent) => {
@@ -73,22 +76,16 @@ export default function Layout() {
                      placeholder="Search obligations, circulars, policies, controls…" aria-label="Search" />
             </form>
           )}
-          {role === "officer" && (
+          {isOfficer && (
             <button className="bell" onClick={() => navigate("/review")} title="Pending reviews">
               <Icon name="bell" /><span>{pending} pending review{pending === 1 ? "" : "s"}</span>
             </button>
           )}
-          <select value={role} onChange={(e) => setRole(e.target.value as UserRole)} aria-label="Role"
-                  style={{ marginLeft: role === "employee" ? "auto" : undefined }}>
-            {(["officer", "owner", "employee"] as UserRole[]).map((r) => <option key={r} value={r}>{roleLabel[r]}</option>)}
-          </select>
-          {role === "owner" && owners.length > 0 && (
-            <select className="owner-select" value={user?.id ?? ""} onChange={(e) => setOwnerId(Number(e.target.value))}
-                    aria-label="Acting as owner">
-              {owners.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-            </select>
-          )}
-          <div className="user"><Avatar name={user?.name} /><div><strong>{user?.name ?? "—"}</strong><small>{roleLabel[role]}</small></div></div>
+          <div className="user" style={{ marginLeft: role === "employee" ? "auto" : undefined }} data-testid="current-user">
+            <Avatar name={user?.name} /><div><strong>{user?.name ?? "—"}</strong><small>{roleLabel[role]}</small></div>
+          </div>
+          <button className="secondary sign-out" onClick={() => { logout(); navigate("/login", { replace: true }); }}
+                  title="Sign out" aria-label="Sign out"><Icon name="logout" /><span>Sign out</span></button>
         </header>
         <main><Outlet /></main>
       </div>

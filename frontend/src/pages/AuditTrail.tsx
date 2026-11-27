@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { downloadUrl, type AuditEntry } from "@/api/client";
+import { downloadPath, type AuditEntry } from "@/api/client";
 import { useAudit } from "@/api/hooks";
-import { Avatar, Empty, ErrorBox, Icon, Loading, PageHead, Pagination, Pill } from "@/components/ui";
+import { Avatar, DownloadButton, Empty, ErrorBox, Icon, Loading, PageHead, Pagination, Pill } from "@/components/ui";
 import { fmtDateTime } from "@/lib/format";
 import { useDebounced } from "@/lib/hooks";
 
@@ -49,7 +49,7 @@ export default function AuditTrail() {
   return (
     <>
       <PageHead eyebrow="IMMUTABLE ACTIVITY LOG" title="Audit Trail" description="Complete lineage of AI and human decisions. Entries can never be edited or deleted.">
-        <a className="secondary" href={downloadUrl.auditCsv(exportQuery)}><Icon name="download" /> Export CSV</a>
+        <DownloadButton path={downloadPath.auditCsv(exportQuery)} filename="complyx-audit-trail.csv">Export CSV</DownloadButton>
       </PageHead>
       <div className="filters">
         <select value={actor} onChange={(e) => set("actor", e.target.value)} aria-label="Actor type">

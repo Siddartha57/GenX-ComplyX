@@ -14,7 +14,8 @@ export interface paths {
         /**
          * List Actions
          * @description Owners' task list, earliest due first. Draft actions (finding not yet approved) are hidden
-         *     unless include_drafts=true. Paginated with limit/offset; total in the X-Total-Count header.
+         *     unless include_drafts=true. Control owners only ever see their own actions.
+         *     Paginated with limit/offset; total in the X-Total-Count header.
          */
         get: operations["list_actions_actions_get"];
         put?: never;
@@ -75,6 +76,61 @@ export interface paths {
          * @description Exports ALL matching rows (not just one page).
          */
         get: operations["export_csv_audit_export_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/demo-accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Demo Accounts
+         * @description Demo usernames/passwords shown on the login page (empty when SHOW_DEMO_ACCOUNTS=false).
+         *     These are the starting passwords; an officer may have changed them since.
+         */
+        get: operations["demo_accounts_auth_demo_accounts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Login */
+        post: operations["login_auth_login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Me */
+        get: operations["me_auth_me_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -415,7 +471,7 @@ export interface paths {
         put?: never;
         /**
          * Seed
-         * @description Load users, the policy handbook and the control register. Safe to call repeatedly.
+         * @description Load the policy handbook and the control register (and any missing demo users). Safe to call repeatedly.
          */
         post: operations["seed_seed_post"];
         delete?: never;
@@ -434,11 +490,29 @@ export interface paths {
         /** List Users */
         get: operations["list_users_users_get"];
         put?: never;
-        post?: never;
+        /** Create User */
+        post: operations["create_user_users_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/users/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update User */
+        patch: operations["update_user_users__user_id__patch"];
         trace?: never;
     };
 }
@@ -506,8 +580,6 @@ export interface components {
         ActionStatus: "draft" | "open" | "in_progress" | "done" | "cancelled";
         /** ActionUpdateIn */
         ActionUpdateIn: {
-            /** Actor Id */
-            actor_id: number;
             /**
              * Comment
              * @default
@@ -682,6 +754,18 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** DemoAccount */
+        DemoAccount: {
+            /** Department */
+            department: string;
+            /** Name */
+            name: string;
+            /** Password */
+            password: string;
+            role: components["schemas"]["UserRole"];
+            /** Username */
+            username: string;
+        };
         /** DocumentBrief */
         DocumentBrief: {
             /** Code */
@@ -803,8 +887,6 @@ export interface components {
             note: string;
             /** Question */
             question: string;
-            /** User Id */
-            user_id?: number | null;
         };
         /**
          * FindingBrief
@@ -932,6 +1014,15 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** LoginIn */
+        LoginIn: {
+            /** Password */
+            password: string;
+            /** @description Role selected on the login page; must match the account */
+            role: components["schemas"]["UserRole"];
+            /** Username */
+            username: string;
         };
         /** ObligationDetail */
         ObligationDetail: {
@@ -1070,8 +1161,6 @@ export interface components {
         QAIn: {
             /** Question */
             question: string;
-            /** User Id */
-            user_id?: number | null;
         };
         /** QAOut */
         QAOut: {
@@ -1104,8 +1193,6 @@ export interface components {
              */
             decision: "approve" | "edit" | "reject";
             edits?: components["schemas"]["FindingEdits"] | null;
-            /** Reviewer Id */
-            reviewer_id: number;
         };
         /**
          * ReviewStatus
@@ -1138,6 +1225,23 @@ export interface components {
          * @enum {string}
          */
         StepStatus: "pending" | "running" | "done" | "error";
+        /** TokenOut */
+        TokenOut: {
+            /** Access Token */
+            access_token: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Token Type
+             * @default bearer
+             * @constant
+             */
+            token_type: "bearer";
+            user: components["schemas"]["UserOut"];
+        };
         /** TraceItem */
         TraceItem: {
             /** Clause Ref */
@@ -1175,21 +1279,56 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** UserCreateIn */
+        UserCreateIn: {
+            /**
+             * Department
+             * @default
+             */
+            department: string;
+            /** Name */
+            name: string;
+            /** Password */
+            password: string;
+            role: components["schemas"]["UserRole"];
+            /**
+             * Username
+             * @description Letters, digits, dot, dash or underscore
+             */
+            username: string;
+        };
         /** UserOut */
         UserOut: {
             /** Department */
             department: string;
             /** Id */
             id: number;
+            /** Is Active */
+            is_active: boolean;
             /** Name */
             name: string;
             role: components["schemas"]["UserRole"];
+            /** Username */
+            username: string | null;
         };
         /**
          * UserRole
          * @enum {string}
          */
         UserRole: "officer" | "owner" | "employee";
+        /** UserUpdateIn */
+        UserUpdateIn: {
+            /** Department */
+            department?: string | null;
+            /** Is Active */
+            is_active?: boolean | null;
+            /**
+             * Password
+             * @description Set a new password
+             */
+            password?: string | null;
+            role?: components["schemas"]["UserRole"] | null;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -1371,6 +1510,93 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    demo_accounts_auth_demo_accounts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DemoAccount"][];
+                };
+            };
+        };
+    };
+    login_auth_login_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenOut"];
+                };
+            };
+            /** @description Wrong username or password */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Account is not of the selected role, or deactivated */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    me_auth_me_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserOut"];
                 };
             };
         };
@@ -1939,6 +2165,7 @@ export interface operations {
         parameters: {
             query?: {
                 role?: components["schemas"]["UserRole"] | null;
+                include_inactive?: boolean;
             };
             header?: never;
             path?: never;
@@ -1963,6 +2190,86 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    create_user_users_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserCreateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserOut"];
+                };
+            };
+            /** @description Username or name already in use */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_user_users__user_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserUpdateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserOut"];
+                };
+            };
+            /** @description User not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No changes, or an officer locking themselves out */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -1,4 +1,4 @@
-"""Load reference data: users, the policy handbook (Markdown) and the control register (xlsx).
+"""Load reference data: demo users (with logins), the policy handbook (Markdown) and the control register (xlsx).
 
 Idempotent: re-running updates existing rows in place (matched by name / code) and
 removes policy sections or controls that were deleted from the source files, unless
@@ -13,15 +13,43 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import Control, FindingLink, LinkTarget, Policy, User, UserRole
+from .auth import hash_password
 
+# Demo accounts: (name, role, department, username, demo password).
+# Created automatically when the API starts, so there is always someone who can log in.
+# The passwords are for the local demo only and are listed on the login page
+# (SHOW_DEMO_ACCOUNTS=false hides them).
 USERS = [
-    ("Priya Menon", UserRole.officer, "Compliance"),
-    ("Rahul Verma", UserRole.owner, "IT Security"),
-    ("Anita Rao", UserRole.owner, "KYC Operations"),
-    ("Suresh Iyer", UserRole.owner, "Data Protection Office"),
-    ("Meera Shah", UserRole.owner, "Risk & Audit"),
-    ("Karan Mehta", UserRole.employee, "Retail Banking"),
+    ("Priya Menon", UserRole.officer, "Compliance", "priya", "Priya@123"),
+    ("Rahul Verma", UserRole.owner, "IT Security", "rahul", "Rahul@123"),
+    ("Anita Rao", UserRole.owner, "KYC Operations", "anita", "Anita@123"),
+    ("Suresh Iyer", UserRole.owner, "Data Protection Office", "suresh", "Suresh@123"),
+    ("Meera Shah", UserRole.owner, "Risk & Audit", "meera", "Meera@123"),
+    ("Karan Mehta", UserRole.employee, "Retail Banking", "karan", "Karan@123"),
 ]
+
+
+def ensure_demo_users(db: Session) -> int:
+    """Create missing demo accounts. Existing accounts keep their role, department and
+    password (an officer may have changed them); older rows without a login get one."""
+    by_name = {u.name: u for u in db.scalars(select(User))}
+    taken = {u.username for u in by_name.values() if u.username}
+    created = 0
+    for name, role, dept, username, password in USERS:
+        u = by_name.get(name)
+        if u is None:
+            if username in taken:      # an officer created someone else with this username
+                continue
+            u = User(name=name, role=role, department=dept)
+            db.add(u)
+            created += 1
+        if not u.username and username not in taken:
+            u.username = username
+            taken.add(username)
+        if not u.password_hash:
+            u.password_hash = hash_password(password)
+    db.commit()
+    return created
 
 CONTROL_COLUMNS = {
     "control id": "code", "control name": "name", "description": "description",
@@ -127,13 +155,8 @@ def seed_all(db: Session, data_dir: Path) -> dict[str, int]:
     controls = parse_control_register(data_dir / "control_register.xlsx")
 
     # users
+    ensure_demo_users(db)
     users = {u.name: u for u in db.scalars(select(User))}
-    for name, role, dept in USERS:
-        u = users.get(name) or User(name=name)
-        u.role, u.department = role, dept
-        db.add(u)
-        users[name] = u
-    db.flush()
 
     def owner_id(name: str, where: str) -> int:
         if name not in users:

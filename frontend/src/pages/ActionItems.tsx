@@ -38,7 +38,7 @@ export default function ActionItems() {
     if (a.status === to || !user) return;
     if (!canMove(a)) { notify("Only the action's owner or a compliance officer can move it.", "error"); return; }
     if (!ALLOWED[a.status]?.includes(to)) { notify(`Can't move from ${actionLabel[a.status]} to ${actionLabel[to]}.`, "error"); return; }
-    update.mutate({ id: a.id, body: { status: to as "open" | "in_progress" | "done", actor_id: user.id, comment: "" } }, {
+    update.mutate({ id: a.id, body: { status: to as "open" | "in_progress" | "done", comment: "" } }, {
       onSuccess: () => notify(`${a.code} moved to ${actionLabel[to]} — logged to audit trail.`),
       onError: (e) => notify(e.message, "error"),
     });

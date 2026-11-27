@@ -23,6 +23,12 @@ class Settings(BaseSettings):
     database_url: str = f"sqlite:///{(REPO_ROOT / 'complyx.db').as_posix()}"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
+    # Login (JWT). Set your own JWT_SECRET in .env for anything beyond a local demo.
+    jwt_secret: str = "complyx-local-demo-secret-change-me-in-env-file"
+    jwt_expire_minutes: int = 480          # 8 hours
+    password_hash_iterations: int = 310_000
+    show_demo_accounts: bool = True        # login page lists the demo usernames/passwords
+
     data_dir: Path = REPO_ROOT / "data"
     upload_dir: Path = REPO_ROOT / "data" / "uploads"
 

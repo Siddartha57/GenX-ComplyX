@@ -17,6 +17,8 @@ It also includes an **employee Q&A assistant** ("Can we store customer data in G
 | ![Dashboard](docs/screenshots/dashboard.png) | ![Review Queue](docs/screenshots/review-queue.png) |
 | **Action Items (drag & drop)** | **Works on phones** |
 | ![Action Items](docs/screenshots/action-items.png) | ![Mobile review](docs/screenshots/mobile-review.png) |
+| **Login with role slider** | |
+| ![Login](docs/screenshots/login.png) | |
 
 ---
 
@@ -24,6 +26,7 @@ It also includes an **employee Q&A assistant** ("Can we store customer data in G
 
 - [What you need](#what-you-need)
 - [Install and run (step by step)](#install-and-run-step-by-step)
+- [Logging in](#logging-in)
 - [Your first demo (5 minutes)](#your-first-demo-5-minutes)
 - [Starting the app again later](#starting-the-app-again-later)
 - [Using real AI (optional)](#using-real-ai-optional)
@@ -117,7 +120,7 @@ cd ..
 pytest -q
 ```
 
-You should see **`99 passed`**. This runs the backend test suite in demo mode and takes about 30 seconds. With the virtual environment active, this command is the same on every system.
+You should see **`123 passed`**. This runs the backend test suite in demo mode and takes about 30 seconds. With the virtual environment active, this command is the same on every system.
 
 ### Step 5 — Start the backend (Terminal 1)
 
@@ -146,9 +149,34 @@ Wait for `Local: http://localhost:5173/`. **Keep this terminal open too.**
 
 Go to **http://localhost:5173** in your browser (Chrome, Edge, Firefox or Safari).
 
-On the first visit, click **Load reference data** on the Dashboard. This loads the sample company's policy handbook, control register and users. Then follow [Your first demo](#your-first-demo-5-minutes).
+You'll see the **login page**. Leave the slider on **Officer**, click the **Priya Menon** demo account to fill in the form (or type `priya` / `Priya@123`), and click **Sign in as Compliance Officer**. The full list of accounts is in [Logging in](#logging-in).
+
+On the first visit, click **Load reference data** on the Dashboard. This loads the sample company's policy handbook and control register. Then follow [Your first demo](#your-first-demo-5-minutes).
 
 To stop the app, press `Ctrl + C` in both terminals.
+
+---
+
+## Logging in
+
+Every user signs in with a **username and password**. On the login page, first move the **role slider** to your role (**Officer**, **Owner** or **Employee**). If the account doesn't have that role, the login is refused and the message tells you which role to choose.
+
+These demo accounts are created automatically the first time the backend starts. The login page lists them for the role you select; click one to fill in the form.
+
+| Role | Name | Username | Password | What they can do |
+|------|------|----------|----------|------------------|
+| Compliance Officer | Priya Menon | `priya` | `Priya@123` | Everything: ingest and analyse circulars, approve/edit/reject findings, move any action, manage users |
+| Control Owner | Rahul Verma | `rahul` | `Rahul@123` | See circulars, findings, policies and the audit trail; work on **their own** action items |
+| Control Owner | Anita Rao | `anita` | `Anita@123` | Same as above |
+| Control Owner | Suresh Iyer | `suresh` | `Suresh@123` | Same as above |
+| Control Owner | Meera Shah | `meera` | `Meera@123` | Same as above |
+| Employee | Karan Mehta | `karan` | `Karan@123` | Only the **Ask Policy** assistant |
+
+- **The menu shows only what your role can use.** Opening another page's address takes you back to your role's home page, and the backend refuses the request anyway.
+- **A login lasts 8 hours** and survives a page refresh. Use **Sign out** (top right) to switch users.
+- **Officers manage users** in **Users** (in the menu): add a person with a role and a starting password, change someone's role or department, reset a password, or deactivate an account. Changing a role or deactivating an account signs that person out at once. Every change is written to the audit trail, without the password.
+
+> These passwords are for a local demo. Before putting ComplyX anywhere other people can reach it, set your own `JWT_SECRET`, set `SHOW_DEMO_ACCOUNTS=false`, and change the demo passwords in **Users**.
 
 ---
 
@@ -156,10 +184,7 @@ To stop the app, press `Ctrl + C` in both terminals.
 
 ComplyX uses a fictional company, **Acme FinServ Ltd.**, with 4 sample circulars in [`data/circulars/`](data/circulars/).
 
-The **role switcher** at the top right changes who you are:
-- **Compliance Officer** (Priya Menon): sees everything and approves findings;
-- **Control Owner** (e.g. Rahul Verma): sees and updates their own tasks;
-- **Employee** (Karan Mehta): can only use the policy assistant.
+Sign in as the **Compliance Officer** (`priya` / `Priya@123`). Steps 4 and 8 show you how to try the other roles.
 
 1. **Ingest Circulars** → click the upload box, choose `data/circulars/02_rbi_cyber_incident_reporting.pdf`, then click **Upload & analyse**. Watch the 5 AI agents run: reading, extracting obligations, verifying citations, mapping to policies, and drafting actions. Repeat for the other 3 PDFs if you like. More test files, including ones that should be refused (scanned, duplicate, not a PDF), are in [`data/test_files/`](data/test_files/README.md).
 2. **Circulars** → open the circular. You'll see a plain-language summary, the original text with obligation clauses highlighted, and the extracted obligations. Click an obligation to jump to its source clause.
@@ -174,11 +199,11 @@ The **role switcher** at the top right changes who you are:
    - **Approve**;
    - **Edit & Approve** to change the severity, owner, due date or policy text;
    - **Reject**, which needs a comment.
-4. **Action Items** → approved work appears on a board. **Drag** a card from *Open* to *In Progress*. Switch the role to **Control Owner** to see one person's tasks.
+4. **Action Items** → approved work appears on a board. **Drag** a card from *Open* to *In Progress*. Then **Sign out** and sign in as a **Control Owner** (e.g. `rahul` / `Rahul@123`): you see only your own tasks.
 5. **Dashboard** → the counts, severity chart, coverage chart and deadlines (overdue in red) reflect what you just did.
 6. **Audit Trail** → every AI step and human decision with before/after values. Click a row for details, or **Export CSV**.
 7. **Policies & Controls** → open a policy to see which regulatory clauses depend on it.
-8. **Ask Policy** → switch the role to **Employee** and ask *"Can we store customer data in Google Sheets?"* The answer is **No**, with links to the policy sections. Ask something no policy covers and click **Raise to Compliance**.
+8. **Ask Policy** → sign out, sign in as the **Employee** (`karan` / `Karan@123`) and ask *"Can we store customer data in Google Sheets?"* The answer is **No**, with links to the policy sections. Ask something no policy covers and click **Raise to Compliance**.
 
 You can also ingest a **real circular from a regulator website**: in Ingest Circulars, choose **From regulator URL** and paste a circular link from rbi.org.in, sebi.gov.in and so on.
 
@@ -236,6 +261,9 @@ The left sidebar shows which mode is active (`AI: mock` or `AI: claude`). Each a
 | `LLM_EFFORT` | `high` | How hard the AI thinks: `low`, `medium`, `high`, `xhigh`, `max` |
 | `DATABASE_URL` | `complyx.db` in the project folder | Where data is stored (SQLite) |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Web addresses allowed to call the backend |
+| `JWT_SECRET` | a built-in demo value | Key that signs login tokens. **Set your own long random value** for anything beyond a local demo: `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
+| `JWT_EXPIRE_MINUTES` | `480` | How long a login lasts (8 hours) |
+| `SHOW_DEMO_ACCOUNTS` | `true` | List the demo usernames and passwords on the login page |
 
 **Frontend (optional):** copy `frontend/.env.example` to `frontend/.env` only if the backend is **not** at `http://localhost:8000`:
 
@@ -251,7 +279,7 @@ The left sidebar shows which mode is active (`AI: mock` or `AI: claude`). Each a
 
 Backend tests (no API key needed):
 ```bash
-pytest -q                              # expect: 99 passed
+pytest -q                              # expect: 123 passed
 ```
 
 Frontend type-check and production build:
@@ -264,7 +292,7 @@ Browser tests: the whole workflow clicked through in a real Chrome, on desktop a
 ```bash
 cd frontend
 npx playwright install chromium        # first time only (downloads a test browser)
-npm run test:e2e                       # expect: 24 passed
+npm run test:e2e                       # expect: 33 passed
 ```
 
 The browser tests start their own servers on ports 8001 and 5174 with a **temporary** database. They never touch your data, and they can run while your own copy of the app is open.
@@ -285,6 +313,10 @@ The browser tests start their own servers on ports 8001 and 5174 with a **tempor
 | `npm ci` fails or Vite won't start | Check `node --version` is 20.19 or newer (22 LTS recommended), then delete `frontend/node_modules` and run `npm ci` again. |
 | "Port 8000 / 5173 is already in use" | Another copy is still running. Close the other terminal, or stop the process using that port. |
 | Dashboard shows a **Load reference data** card | Normal on first run. Click it. |
+| Login says **"Incorrect username or password"** | Check the [demo accounts](#logging-in). If an officer changed the password, ask them to reset it in **Users**. |
+| Login says **"This is a … account - select … on the slider"** | Move the role slider to the role named in the message. |
+| You're sent back to the login page with **"Your session has ended"** | Your 8-hour login expired, an officer changed your role or deactivated you, or the backend's `JWT_SECRET` changed. Sign in again. |
+| Forgot the officer password and can't sign in | Stop the backend, delete `complyx.db`, and start it again: the demo accounts are recreated (this also removes all ingested data). |
 | "This circular was already ingested" | Each circular can be added once. Use **Open existing circular**, or start over with an empty database. |
 | "Could not parse PDF — scanned image detected" | The PDF is a scanned image with no text. Use a text-based PDF (one where you can select text). |
 | Changed the backend port | Set `VITE_API_BASE_URL` in `frontend/.env` and add the frontend address to `CORS_ORIGINS` in `.env`. |
@@ -321,6 +353,6 @@ Once the backend is running, interactive API documentation is at http://localhos
 ## Limitations
 
 - **Scanned PDFs** (images of text) are not supported. There is no OCR.
-- **There is no login.** The role switcher decides who you act as. The backend enforces what each role can do, but anyone can pick any role, which suits a demo but not production use.
+- **Login is kept simple:** no "forgot password" email, no lock-out after failed attempts, and no single sign-on. Tokens can't be revoked one by one before they expire (but deactivating a user or changing their role takes effect at once).
 - **Mapping puts the whole policy handbook into the AI prompt.** That suits tens of policies; a very large handbook would need a search step.
 - **Run the backend as a single process** (the default command above). Don't add `--workers`.

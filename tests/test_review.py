@@ -5,6 +5,7 @@ import io
 import pytest
 
 from backend.app import models as m
+from tests.auth import auth_headers
 from backend.app.config import get_settings
 
 CIRCULARS = get_settings().data_dir / "circulars"
@@ -26,10 +27,11 @@ def analysed(client):
 
 
 def _review(client, finding_id, decision, reviewer_id, comment="", edits=None):
-    body = {"decision": decision, "reviewer_id": reviewer_id, "comment": comment}
+    """Review as the given user (by id) - the reviewer is whoever is logged in."""
+    body = {"decision": decision, "comment": comment}
     if edits is not None:
         body["edits"] = edits
-    return client.post(f"/findings/{finding_id}/review", json=body)
+    return client.post(f"/findings/{finding_id}/review", json=body, headers=auth_headers(reviewer_id))
 
 
 # ---------------------------------------------------------------- review queue
@@ -134,18 +136,18 @@ def test_owner_workflow_and_permissions(client, analysed):
 
     # before approval, the owner can't see or move it
     assert all(a["id"] != action_id for a in client.get("/actions", params={"owner_id": rahul}).json())
-    r = client.patch(f"/actions/{action_id}", json={"status": "in_progress", "actor_id": rahul})
+    r = client.patch(f"/actions/{action_id}", json={"status": "in_progress"}, headers=auth_headers(rahul))
     assert r.status_code == 409 and "waiting for officer approval" in r.json()["detail"]
 
     _review(client, f["id"], "approve", priya)
     mine = client.get("/actions", params={"owner_id": rahul}).json()
     assert [a["id"] for a in mine] == [action_id] and mine[0]["severity"] == "critical"
 
-    assert client.patch(f"/actions/{action_id}", json={"status": "in_progress", "actor_id": anita}).status_code == 403
-    r = client.patch(f"/actions/{action_id}", json={"status": "in_progress", "actor_id": rahul, "comment": "Started"})
+    assert client.patch(f"/actions/{action_id}", json={"status": "in_progress"}, headers=auth_headers(anita)).status_code == 403
+    r = client.patch(f"/actions/{action_id}", json={"status": "in_progress", "comment": "Started"}, headers=auth_headers(rahul))
     assert r.status_code == 200 and r.json()["status"] == "in_progress"
-    assert client.patch(f"/actions/{action_id}", json={"status": "in_progress", "actor_id": rahul}).status_code == 409
-    assert client.patch(f"/actions/{action_id}", json={"status": "done", "actor_id": priya}).json()["status"] == "done"
+    assert client.patch(f"/actions/{action_id}", json={"status": "in_progress"}, headers=auth_headers(rahul)).status_code == 409
+    assert client.patch(f"/actions/{action_id}", json={"status": "done"}, headers=auth_headers(priya)).json()["status"] == "done"
 
     log = client.get("/audit", params={"entity_code": mine[0]["code"], "action": "status_changed"}).json()
     assert [(e["before"]["status"], e["after"]["status"], e["actor_name"]) for e in log] == [

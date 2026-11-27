@@ -12,6 +12,50 @@ export const API_BASE_URL: string = import.meta.env.VITE_API_BASE_URL ?? "http:/
 
 export const api = createClient<paths>({ baseUrl: API_BASE_URL });
 
+// ---------------------------------------------------------------- login token
+/** The JWT from POST /auth/login, kept in localStorage so a login survives a page refresh. */
+export type StoredAuth = { token: string; expiresAt: string; user: S["UserOut"] };
+const AUTH_KEY = "complyx.auth";
+/** Fired when the API rejects our token (expired, deactivated, role changed) - the app logs out. */
+export const LOGGED_OUT_EVENT = "complyx:logged-out";
+
+export const authStore = {
+  get(): StoredAuth | null {
+    try {
+      const v = JSON.parse(localStorage.getItem(AUTH_KEY) ?? "null") as StoredAuth | null;
+      if (v?.token && new Date(v.expiresAt).getTime() > Date.now()) return v;
+    } catch { /* storage unavailable or corrupt - treat as logged out */ }
+    return null;
+  },
+  set(v: StoredAuth) {
+    try { localStorage.setItem(AUTH_KEY, JSON.stringify(v)); } catch { /* ignore */ }
+  },
+  clear() {
+    try { localStorage.removeItem(AUTH_KEY); } catch { /* ignore */ }
+  },
+};
+
+const authHeader = (): Record<string, string> => {
+  const a = authStore.get();
+  return a ? { Authorization: `Bearer ${a.token}` } : {};
+};
+
+api.use({
+  onRequest({ request }) {
+    const a = authStore.get();
+    if (a) request.headers.set("Authorization", `Bearer ${a.token}`);
+    return request;
+  },
+  onResponse({ request, response }) {
+    // a wrong password on the login form is a 401 too - that one is shown on the form instead
+    if (response.status === 401 && !request.url.includes("/auth/login") && authStore.get()) {
+      authStore.clear();
+      window.dispatchEvent(new CustomEvent(LOGGED_OUT_EVENT, { detail: "Your session has ended - please log in again." }));
+    }
+    return response;
+  },
+});
+
 // ---------------------------------------------------------------- domain types (aliases)
 type S = components["schemas"];
 export type User = S["UserOut"];
@@ -36,6 +80,10 @@ export type DeadlineItem = S["DeadlineItem"];
 export type AuditEntry = S["AuditOut"];
 export type Traceability = S["TraceabilityOut"];
 export type QAAnswer = S["QAOut"];
+export type DemoAccount = S["DemoAccount"];
+export type LoginResult = S["TokenOut"];
+export type UserCreate = S["UserCreateIn"];
+export type UserUpdate = S["UserUpdateIn"];
 
 export type Severity = FindingListItem["severity"];
 export type Coverage = FindingListItem["coverage"];
@@ -94,8 +142,32 @@ export function uploadCircular(
   );
 }
 
-/** URL of a file download endpoint (for <a href>). */
-export const downloadUrl = {
-  auditCsv: (query = "") => `${API_BASE_URL}/audit/export.csv${query ? `?${query}` : ""}`,
-  documentPdf: (docId: number) => `${API_BASE_URL}/documents/${docId}/file`,
+/** File downloads need the login token, so they are fetched (not plain <a href> links). */
+export const downloadPath = {
+  auditCsv: (query = "") => `/audit/export.csv${query ? `?${query}` : ""}`,
+  documentPdf: (docId: number) => `/documents/${docId}/file`,
 };
+
+export async function downloadFile(path: string, fallbackName: string) {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}${path}`, { headers: authHeader() });
+  } catch {
+    throw new ApiError(0, `Cannot reach the ComplyX API at ${API_BASE_URL} — is the backend running?`);
+  }
+  if (!res.ok) {
+    const body = await res.json().catch(() => undefined);
+    if (res.status === 401) {
+      authStore.clear();
+      window.dispatchEvent(new CustomEvent(LOGGED_OUT_EVENT, { detail: "Your session has ended - please log in again." }));
+    }
+    throw new ApiError(res.status, detailOf(body), body);
+  }
+  const name = /filename="?([^";]+)"?/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await res.blob());
+  const a = Object.assign(document.createElement("a"), { href: url, download: name });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}

@@ -44,9 +44,10 @@ Technical reference for people working on the code. To install and run the app, 
 | AI | Anthropic Claude (`claude-opus-5-5`) via the official `anthropic` SDK, structured outputs | Reliable, schema-validated JSON |
 | Frontend | React 19, Vite, TypeScript 5, Tailwind v4, React Router, TanStack Query, dnd-kit | Visual design from the Figma Make prototype |
 | API contract | `openapi-typescript` + `openapi-fetch` | Frontend types generated from the backend |
-| Tests | `pytest` (99 backend tests), Playwright (24 browser tests) | Run without an API key (mock mode) |
+| Login | Username + password, PBKDF2-SHA256 hashes (Python standard library), JWT access tokens via `PyJWT` | One small dependency; no auth server needed |
+| Tests | `pytest` (123 backend tests), Playwright (33 browser tests) | Run without an API key (mock mode) |
 
-Deliberately left out: vector DB, agent frameworks, Docker and authentication. None of them are needed at demo scale.
+Deliberately left out: vector DB, agent frameworks, Docker, and external identity providers (SSO/OAuth). None of them are needed at demo scale.
 
 ## 3. Agent pipeline
 
@@ -99,7 +100,7 @@ Defined in [backend/app/models.py](../backend/app/models.py). Tables are created
 
 | Table | Key columns |
 |-------|-------------|
-| `users` | name, role (`officer` / `owner` / `employee`), department |
+| `users` | name, role (`officer` / `owner` / `employee`), department, username, password_hash, is_active |
 | `documents` | code (`DOC-001`), title, regulator, ref_no, issue_date, source_type, source, content_hash, page_count, summary, is_sample, status |
 | `clauses` | document_id, clause_ref, text, seq |
 | `pipeline_runs` | document_id, step, status, message, started_at, finished_at |
@@ -113,14 +114,56 @@ Defined in [backend/app/models.py](../backend/app/models.py). Tables are created
 
 `audit_log` is **append-only**: SQLite triggers reject any `UPDATE` or `DELETE`.
 
-## 5. API
+**Upgrading an older database:** `create_all()` never changes existing tables, so on start-up `db.add_login_columns()` adds `username`, `password_hash` and `is_active` to a `users` table created before login existed. Then `ensure_demo_users()` gives the existing demo users their usernames and passwords. No data is lost, and both steps are safe to run on every start.
+
+## 5. Login and roles
+
+**How it works:**
+1. The user picks a role on the login page's slider and enters a username and password.
+2. `POST /auth/login` checks the password against the stored PBKDF2-SHA256 hash (random salt, 310,000 iterations), checks the account is active, and checks that the account's role matches the slider.
+3. It returns a **JWT** (HS256, signed with `JWT_SECRET`, holding the user id and role, valid for `JWT_EXPIRE_MINUTES`).
+4. The frontend keeps the token in `localStorage` and sends `Authorization: Bearer <token>` on every request. File downloads (PDF, audit CSV) are fetched with the token too.
+
+**On every request** ([backend/app/api/deps.py](../backend/app/api/deps.py)), the API reloads the user, so these take effect immediately:
+- a deactivated user gets 401;
+- a user whose role changed since login gets 401 and must log in again;
+- an expired or forged token gets 401, and the frontend returns to the login page with a message.
+
+**Who acts is always the logged-in user.** Requests no longer carry `reviewer_id`, `actor_id` or `user_id`; the review, action-update, Q&A and escalation endpoints take the user from the token. So nobody can act as someone else.
+
+**Access by role** (a 403 response otherwise):
+
+| Endpoints | Officer | Owner | Employee |
+|-----------|:-:|:-:|:-:|
+| `POST /auth/login`, `GET /auth/demo-accounts`, `GET /health` | public | public | public |
+| `GET /auth/me`, `POST /qa`, `POST /qa/escalate` | ✓ | ✓ | ✓ |
+| Read: `/dashboard`, `/documents*`, `/findings*`, `/policies*`, `/controls`, `/audit*`, `GET /users` | ✓ | ✓ | — |
+| `GET /actions` | all | **own only** | — |
+| `PATCH /actions/{id}` | any | own only | — |
+| `POST /seed`, upload / from-url / analyse, `POST /findings/{id}/review`, `POST/PATCH /users` | ✓ | — | — |
+
+**Demo accounts** are defined in `USERS` in [services/seed.py](../backend/app/services/seed.py) and created on start-up if missing. Existing accounts keep their password, role and department, so changes made by an officer aren't overwritten. `SHOW_DEMO_ACCOUNTS=false` hides them from the login page.
+
+**User management rules:**
+- usernames are unique, case-insensitive, and limited to letters, digits, `.`, `_` and `-`;
+- passwords must be at least 8 characters;
+- an officer can't deactivate themselves or remove their own officer role;
+- deactivated users are hidden from owner pickers, and the drafting agent never assigns work to them;
+- every change is audited (`user_created`, `user_updated`), and passwords are never logged.
+
+The frontend hides menu items and pages a role can't use ([components/Layout.tsx](../frontend/src/components/Layout.tsx)). The backend checks above are the real security boundary.
+
+## 6. API
 
 Interactive docs at http://localhost:8000/docs.
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| POST | `/seed` | Load users, policy handbook and control register (safe to repeat) |
-| GET | `/users`, `/policies`, `/controls` | Reference data |
+| POST | `/auth/login` | `{username, password, role}` → JWT access token + user. 401 wrong credentials, 403 wrong role or deactivated |
+| GET | `/auth/me`, `/auth/demo-accounts` | Current user / demo logins for the login page |
+| GET / POST / PATCH | `/users`, `/users/{id}` | List (`include_inactive`) / create / change role, department, active, password (officer) |
+| POST | `/seed` | Load the policy handbook and control register (safe to repeat) |
+| GET | `/policies`, `/controls` | Reference data |
 | GET | `/policies/{code}/traceability` | Regulatory clauses mapped to each section of a policy |
 | POST | `/documents/upload` | Upload a circular PDF (multipart). 409 duplicate, 422 unreadable or scanned |
 | POST | `/documents/from-url` | Ingest from a regulator URL (internal addresses refused) |
@@ -128,11 +171,13 @@ Interactive docs at http://localhost:8000/docs.
 | POST | `/documents/{id}/analyze` | Start the agent pipeline (202); 409 if running or already reviewed |
 | GET | `/documents/{id}/pipeline`, `/documents/{id}/file` | Live step status / original PDF |
 | GET | `/findings`, `/findings/{id}` | Review queue (filters, search, paged) / full review panel |
-| POST | `/findings/{id}/review` | `{decision: approve / edit / reject, reviewer_id, comment, edits?}` |
+| POST | `/findings/{id}/review` | `{decision: approve / edit / reject, comment, edits?}`; the reviewer is the logged-in officer |
 | GET / PATCH | `/actions`, `/actions/{id}` | Owner tasks (paged) / status change |
 | GET | `/dashboard` | KPIs, breakdowns, deadlines, recent circulars |
 | GET | `/audit`, `/audit/export.csv` | Audit trail (paged in the DB) / CSV of all matching rows |
 | POST | `/qa`, `/qa/escalate` | Policy Q&A grounded in approved policies / raise to Compliance |
+
+**Authentication:** every endpoint except `/health`, `/auth/login` and `/auth/demo-accounts` needs `Authorization: Bearer <token>`. In the interactive docs, click **Authorize** and paste a token from `/auth/login`.
 
 **Pagination:** list endpoints accept `limit` and `offset` and return the total in the `X-Total-Count` header.
 
@@ -158,7 +203,7 @@ Interactive docs at http://localhost:8000/docs.
 | Overdue actions | Open or in-progress actions past their due date |
 | Due in next 30 days | Open obligations whose next deadline is 0–30 days away |
 
-## 6. The API contract ("API freeze")
+## 7. The API contract ("API freeze")
 
 The frontend's TypeScript types are **generated** from a committed snapshot of the backend API:
 
@@ -178,23 +223,23 @@ cd frontend && npm run gen:api && npm run build
 
 Never edit `schema.d.ts` by hand.
 
-## 7. Folder structure
+## 8. Folder structure
 
 ```
 GenX-ComplyX/
 ├── backend/app/
 │   ├── main.py, config.py, db.py, models.py, schemas.py
-│   ├── api/        # routers: reference, documents, findings, actions, dashboard, audit, qa (+ paging, serializers)
+│   ├── api/        # routers: auth, users, reference, documents, findings, actions, dashboard, audit, qa (+ deps, paging, serializers)
 │   ├── agents/     # ingestion, extraction, mapping, drafting, qa, pipeline
 │   ├── llm/        # client (Claude / mock switch), mock, prompts
-│   └── services/   # citations, severity, review, audit, codes, documents, seed
+│   └── services/   # auth, citations, severity, review, audit, codes, documents, seed
 ├── frontend/
 │   ├── openapi.json          # frozen API contract
-│   ├── e2e/                  # Playwright: workflow.spec.ts (desktop), responsive.spec.ts (phone)
+│   ├── e2e/                  # Playwright: auth.spec.ts + workflow.spec.ts (desktop), responsive.spec.ts (phone)
 │   └── src/
 │       ├── api/              # schema.d.ts (generated), client.ts, hooks.ts
 │       ├── components/       # Layout, ui.tsx, PipelineSteps
-│       ├── context/          # session (role switcher), toast
+│       ├── context/          # session (login, token, current user), toast
 │       ├── lib/              # formatting, redline diff, helpers
 │       ├── pages/            # one file per screen
 │       └── styles/           # figma.css (design system), app.css
@@ -204,7 +249,7 @@ GenX-ComplyX/
 └── tests/                    # backend tests (pytest)
 ```
 
-## 8. Regenerating the sample data
+## 9. Regenerating the sample data
 
 The sample PDFs and control register are committed. If you edit `data/circulars/source/*.txt`, rebuild them with:
 

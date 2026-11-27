@@ -65,7 +65,8 @@ def _linked(db: Session, f: Finding) -> tuple[list[Policy], list[Control]]:
 
 def draft_actions(db: Session, doc: Document, today: date | None = None) -> DraftingResult:
     today = today or date.today()
-    owners = [u.name for u in db.scalars(select(User).where(User.role.in_([UserRole.owner, UserRole.officer])))]
+    owners = [u.name for u in db.scalars(select(User).where(
+        User.role.in_([UserRole.owner, UserRole.officer]), User.is_active.is_(True)))]
     items = []
     for f in _open_findings(db, doc):
         pols, ctrls = _linked(db, f)
@@ -101,7 +102,7 @@ def _parse_date(value: str) -> date | None:
 
 def store_actions(db: Session, doc: Document, result: DraftingResult, today: date | None = None) -> int:
     today = today or date.today()
-    users = {u.name: u for u in db.scalars(select(User))}
+    users = {u.name: u for u in db.scalars(select(User).where(User.is_active.is_(True)))}
     officer = next((u for u in users.values() if u.role == UserRole.officer), None)
     proposals = {}
     for a in result.actions:
@@ -126,8 +127,8 @@ def store_actions(db: Session, doc: Document, result: DraftingResult, today: dat
         # owner must be a real user: AI choice -> control owner -> policy owner -> compliance officer
         owner = users.get(a.owner_name.strip())
         if owner is None:
-            owner = next((c.owner for c in ctrls if c.owner), None) or \
-                    next((p.owner for p in pols if p.owner), None) or officer
+            owner = next((c.owner for c in ctrls if c.owner and c.owner.is_active), None) or \
+                    next((p.owner for p in pols if p.owner and p.owner.is_active), None) or officer
             if a.owner_name:
                 notes.append(f"Unknown owner '{a.owner_name}' replaced with {owner.name if owner else 'none'}")
 

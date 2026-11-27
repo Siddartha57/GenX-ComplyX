@@ -1,7 +1,7 @@
 """Database engine, session factory and declarative Base."""
 from collections.abc import Iterator
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
@@ -43,7 +43,25 @@ def get_db() -> Iterator[Session]:
 
 
 def init_db() -> None:
-    """Create all tables (idempotent)."""
+    """Create all tables (idempotent) and upgrade databases created before login existed."""
     from . import models  # noqa: F401  (registers tables on Base.metadata)
 
     Base.metadata.create_all(bind=engine)
+    add_login_columns(engine)
+
+
+def add_login_columns(engine: Engine) -> None:
+    """complyx.db files from before the login feature have no username/password columns.
+    create_all() never alters existing tables, so add them here (no data is lost)."""
+    columns = {c["name"] for c in inspect(engine).get_columns("users")}
+    missing = [(name, ddl) for name, ddl in (
+        ("username", "VARCHAR(60)"),
+        ("password_hash", "VARCHAR(200) NOT NULL DEFAULT ''"),
+        ("is_active", "BOOLEAN NOT NULL DEFAULT 1"),
+    ) if name not in columns]
+    if not missing:
+        return
+    with engine.begin() as conn:
+        for name, ddl in missing:
+            conn.execute(text(f"ALTER TABLE users ADD COLUMN {name} {ddl}"))
+        conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_username ON users (username)"))

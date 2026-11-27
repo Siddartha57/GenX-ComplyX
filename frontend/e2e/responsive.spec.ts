@@ -3,7 +3,7 @@
  * screen has real data: no horizontal page scrolling, mobile menu works, key actions reachable.
  */
 import { expect, test } from "@playwright/test";
-import { failOnConsoleErrors, setRole, shot } from "./helpers";
+import { failOnConsoleErrors, loginAs, loginWithForm, shot, switchUser } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 failOnConsoleErrors();
@@ -11,7 +11,21 @@ failOnConsoleErrors();
 const PAGES = [
   ["/", "dashboard"], ["/ingest", "ingest"], ["/circulars", "circulars"], ["/circulars/1", "circular-detail"],
   ["/review", "review"], ["/actions", "actions"], ["/policies", "policies"], ["/audit", "audit"], ["/ask", "ask"],
+  ["/users", "users"],
 ] as const;
+
+test("mobile: login page fits the screen and the role slider works", async ({ page }) => {
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/login$/);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+  await shot(page, "mobile-login");
+  await loginWithForm(page, "rahul", "Rahul@123", "Control Owner");
+  await expect(page).toHaveURL(/\/actions$/);
+});
+
+test.describe("logged in", () => {
+test.beforeEach(({ page }) => loginAs(page, "priya"));
 
 for (const [url, name] of PAGES) {
   test(`mobile: ${name} fits the screen`, async ({ page }) => {
@@ -47,8 +61,9 @@ test("mobile: officer can review a finding end to end", async ({ page }) => {
 
 test("mobile: employee assistant works", async ({ page }) => {
   await page.goto("/");
-  await setRole(page, "Employee");
+  await switchUser(page, "karan");
   await page.getByLabel("Your question").fill("How fast must we report a data breach?");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.locator(".ai-msg").last().locator(".citation").first()).toBeVisible();
+});
 });

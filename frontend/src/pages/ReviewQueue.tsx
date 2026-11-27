@@ -167,7 +167,7 @@ function ReviewPanel({ id, queue, onDone }: { id: number; queue: FindingListItem
       const changed = Object.keys(edits).length > 1 || (edits.actions?.length ?? 0) > 0;
       if (!changed) { notify("No changes made — use Approve instead.", "error"); return; }
     }
-    review.mutate({ id: d.id, body: { decision, reviewer_id: user.id, comment: comment.trim(), edits } }, {
+    review.mutate({ id: d.id, body: { decision, comment: comment.trim(), edits } }, {
       onSuccess: (r) => {
         const owners = [...new Set(r.actions.filter((a) => a.status === "open").map((a) => a.owner?.name).filter(Boolean))];
         const n = r.actions.filter((a) => a.status === "open").length;

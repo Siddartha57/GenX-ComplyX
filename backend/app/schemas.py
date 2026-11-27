@@ -28,6 +28,49 @@ class UserOut(ORMModel):
     name: str
     role: UserRole
     department: str
+    username: str | None
+    is_active: bool
+
+
+# ---------------------------------------------------------------- login & users
+class LoginIn(BaseModel):
+    username: str = Field(..., min_length=1, max_length=60)
+    password: str = Field(..., min_length=1, max_length=128)
+    role: UserRole = Field(..., description="Role selected on the login page; must match the account")
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    expires_at: datetime
+    user: UserOut
+
+
+class DemoAccount(BaseModel):
+    name: str
+    role: UserRole
+    department: str
+    username: str
+    password: str
+
+
+_USERNAME = r"^[A-Za-z0-9._-]+$"
+
+
+class UserCreateIn(BaseModel):
+    name: str = Field(..., min_length=2, max_length=120)
+    username: str = Field(..., min_length=3, max_length=60, pattern=_USERNAME,
+                          description="Letters, digits, dot, dash or underscore")
+    password: str = Field(..., min_length=8, max_length=128)
+    role: UserRole
+    department: str = Field("", max_length=120)
+
+
+class UserUpdateIn(BaseModel):
+    role: UserRole | None = None
+    department: str | None = Field(None, max_length=120)
+    is_active: bool | None = None
+    password: str | None = Field(None, min_length=8, max_length=128, description="Set a new password")
 
 
 class PolicySectionOut(ORMModel):
@@ -249,7 +292,6 @@ class FindingEdits(BaseModel):
 
 class ReviewIn(BaseModel):
     decision: Literal["approve", "edit", "reject"]
-    reviewer_id: int
     comment: str = Field("", max_length=2000)
     edits: FindingEdits | None = None
 
@@ -257,7 +299,6 @@ class ReviewIn(BaseModel):
 # ---------------------------------------------------------------- actions
 class ActionUpdateIn(BaseModel):
     status: Literal["open", "in_progress", "done"]
-    actor_id: int
     comment: str = Field("", max_length=2000)
 
 
@@ -334,7 +375,6 @@ class TraceabilityOut(BaseModel):
 # ---------------------------------------------------------------- Q&A
 class QAIn(BaseModel):
     question: str = Field(..., min_length=5, max_length=1000)
-    user_id: int | None = None
 
 
 class QACitation(BaseModel):
@@ -355,5 +395,4 @@ class QAOut(BaseModel):
 
 class EscalateIn(BaseModel):
     question: str = Field(..., min_length=5, max_length=1000)
-    user_id: int | None = None
     note: str = Field("", max_length=2000)

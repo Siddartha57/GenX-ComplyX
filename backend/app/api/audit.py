@@ -12,9 +12,10 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import ActorType, AuditLog
 from ..schemas import AuditOut
+from .deps import staff
 from .paging import TOTAL_HEADER
 
-router = APIRouter(prefix="/audit", tags=["audit"])
+router = APIRouter(prefix="/audit", tags=["audit"], dependencies=[Depends(staff)])
 
 
 def _query(entity_code, entity_type, actor_type, action, date_from, date_to, search=None):

@@ -38,13 +38,13 @@ export default function AskPolicy() {
     const id = Date.now();
     setMessages((v) => [...v, { id, q }]);
     setInput("");
-    ask.mutate({ question: q, user_id: user?.id }, {
+    ask.mutate({ question: q }, {
       onSuccess: (a) => patch(id, { a }),
       onError: (e) => patch(id, { error: e.message }),
     });
   };
 
-  const raise = (m: Msg) => escalate.mutate({ question: m.q, user_id: user?.id }, {
+  const raise = (m: Msg) => escalate.mutate({ question: m.q }, {
     onSuccess: (r) => { patch(m.id, { escalated: true }); notify((r as { message?: string }).message ?? "Sent to Compliance."); },
     onError: (e) => notify(e.message, "error"),
   });

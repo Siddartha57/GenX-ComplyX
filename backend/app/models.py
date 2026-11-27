@@ -117,6 +117,10 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(120), unique=True)
     role: Mapped[UserRole] = mapped_column(_enum(UserRole))
     department: Mapped[str] = mapped_column(String(120), default="")
+    # login (nullable only so older databases can be upgraded in place - see db.init_db)
+    username: Mapped[str | None] = mapped_column(String(60), unique=True, nullable=True)
+    password_hash: Mapped[str] = mapped_column(String(200), default="")
+    is_active: Mapped[bool] = mapped_column(default=True)
 
 
 class Document(Base):

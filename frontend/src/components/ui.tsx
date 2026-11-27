@@ -1,6 +1,7 @@
 /** Shared UI building blocks. Visual components are taken from the Figma Make prototype. */
-import { useEffect, type ReactNode } from "react";
-import type { ReviewStatus } from "@/api/client";
+import { useEffect, useState, type ReactNode } from "react";
+import { downloadFile, type ReviewStatus } from "@/api/client";
+import { useToast } from "@/context/toast";
 import { wordDiff } from "@/lib/diff";
 import { pct, reviewLabel, reviewTone } from "@/lib/format";
 
@@ -24,6 +25,9 @@ const ICONS: Record<string, ReactNode> = {
   link: <><path d="M10 13a5 5 0 0 0 7.5.5l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7.5-.5l-2 2a5 5 0 0 0 7 7l1-1"/></>,
   more: <><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></>,
   refresh: <><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></>,
+  users: <><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></>,
+  logout: <><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4"/><path d="M10 16l-4-4 4-4M6 12h10"/></>,
+  plus: <path d="M12 5v14M5 12h14"/>,
 };
 
 export function Icon({ name, size = 18 }: { name: keyof typeof ICONS | string; size?: number }) {
@@ -131,6 +135,23 @@ export function Pagination({ page, pageSize, total, onChange, compact = false }:
         <button onClick={() => onChange(page + 1)} disabled={page >= last} aria-label="Next page">›</button>
       </div>
     </nav>
+  );
+}
+
+/** Download a file from the API with the login token (a plain link can't send it). */
+export function DownloadButton({ path, filename, children }: { path: string; filename: string; children: ReactNode }) {
+  const notify = useToast();
+  const [busy, setBusy] = useState(false);
+  const run = () => {
+    setBusy(true);
+    downloadFile(path, filename)
+      .catch((e: Error) => notify(e.message, "error"))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <button type="button" className="secondary" onClick={run} disabled={busy}>
+      {busy ? <span className="spinner small" /> : <Icon name="download" />} {children}
+    </button>
   );
 }
 

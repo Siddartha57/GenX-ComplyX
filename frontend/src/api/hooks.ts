@@ -9,6 +9,8 @@ import {
   uploadCircular,
   type ActionUpdate,
   type ReviewRequest,
+  type UserCreate,
+  type UserUpdate,
 } from "./client";
 import { pipelineState } from "@/lib/pipeline";
 import type { paths } from "./schema";
@@ -27,7 +29,14 @@ async function paged<T>(promise: Promise<{ data?: T[]; error?: unknown; response
 
 // ---------------------------------------------------------------- reference data
 export const useHealth = () => useQuery({ queryKey: ["health"], queryFn: () => unwrap(api.GET("/health")), staleTime: 60_000 });
-export const useUsers = () => useQuery({ queryKey: ["users"], queryFn: () => unwrap(api.GET("/users")), staleTime: 60_000 });
+/** Active users (officers and owners only - employees aren't allowed to list users). */
+export const useUsers = (enabled = true) =>
+  useQuery({ queryKey: ["users"], enabled, queryFn: () => unwrap(api.GET("/users")), staleTime: 60_000 });
+/** Everyone including deactivated accounts - for the officer's Users screen. */
+export const useAllUsers = () =>
+  useQuery({ queryKey: ["users", "all"], queryFn: () => unwrap(api.GET("/users", { params: { query: { include_inactive: true } } })) });
+export const useDemoAccounts = () =>
+  useQuery({ queryKey: ["demo-accounts"], queryFn: () => unwrap(api.GET("/auth/demo-accounts")), staleTime: Infinity, retry: 0 });
 export const usePolicies = () => useQuery({ queryKey: ["policies"], queryFn: () => unwrap(api.GET("/policies")) });
 export const useControls = () => useQuery({ queryKey: ["controls"], queryFn: () => unwrap(api.GET("/controls")) });
 export const useTraceability = (code: string | null) =>
@@ -38,8 +47,8 @@ export const useTraceability = (code: string | null) =>
   });
 
 // ---------------------------------------------------------------- dashboard
-export const useDashboard = () =>
-  useQuery({ queryKey: ["dashboard"], queryFn: () => unwrap(api.GET("/dashboard")), refetchInterval: 30_000 });
+export const useDashboard = (enabled = true) =>
+  useQuery({ queryKey: ["dashboard"], enabled, queryFn: () => unwrap(api.GET("/dashboard")), refetchInterval: 30_000 });
 
 // ---------------------------------------------------------------- documents
 export const useDocuments = (query: Query<"/documents">) =>
@@ -132,13 +141,22 @@ export const useUpdateAction = () =>
   useInvalidatingMutation((v: { id: number; body: ActionUpdate }) =>
     unwrap(api.PATCH("/actions/{action_id}", { params: { path: { action_id: v.id } }, body: v.body })));
 
+// The asking employee is whoever is logged in - the API reads it from the token.
 export const useAsk = () =>
   useMutation({
-    mutationFn: (v: { question: string; user_id?: number }) => unwrap(api.POST("/qa", { body: v })),
+    mutationFn: (v: { question: string }) => unwrap(api.POST("/qa", { body: v })),
   });
 
 export const useEscalate = () =>
   useMutation({
-    mutationFn: (v: { question: string; user_id?: number; note?: string }) =>
+    mutationFn: (v: { question: string; note?: string }) =>
       unwrap(api.POST("/qa/escalate", { body: { note: "", ...v } })),
   });
+
+// ---------------------------------------------------------------- users (officer)
+export const useCreateUser = () =>
+  useInvalidatingMutation((body: UserCreate) => unwrap(api.POST("/users", { body })));
+
+export const useUpdateUser = () =>
+  useInvalidatingMutation((v: { id: number; body: UserUpdate }) =>
+    unwrap(api.PATCH("/users/{user_id}", { params: { path: { user_id: v.id } }, body: v.body })));

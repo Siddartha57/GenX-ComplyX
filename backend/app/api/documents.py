@@ -10,12 +10,13 @@ from ..agents import ingestion, pipeline
 from ..agents.ingestion import IngestionError
 from ..config import get_settings
 from ..db import get_db
-from ..models import Document, Obligation, ReviewStatus, SourceType
+from ..models import Document, Obligation, ReviewStatus, SourceType, User
 from ..schemas import DocumentDetail, DocumentOut, FromUrlIn, ObligationOut, PipelineStepOut
 from ..services.documents import DuplicateDocument, store_document
+from .deps import officer_only, staff
 from .paging import Page
 
-router = APIRouter(prefix="/documents", tags=["documents"])
+router = APIRouter(prefix="/documents", tags=["documents"], dependencies=[Depends(staff)])
 
 
 def _duplicate_response(e: DuplicateDocument) -> JSONResponse:
@@ -64,6 +65,7 @@ def upload_pdf(
     ref_no: str | None = Form(None),
     issue_date: date | None = Form(None),
     db: Session = Depends(get_db),
+    _: User = Depends(officer_only),
 ):
     data = file.file.read(ingestion.MAX_BYTES + 1)
     if len(data) > ingestion.MAX_BYTES:
@@ -82,7 +84,7 @@ def upload_pdf(
 
 @router.post("/from-url", response_model=DocumentDetail, status_code=201,
              responses={409: {"description": "Circular already ingested"}, 422: {"description": "Unreadable or blocked URL"}})
-def ingest_from_url(body: FromUrlIn, db: Session = Depends(get_db)):
+def ingest_from_url(body: FromUrlIn, db: Session = Depends(get_db), _: User = Depends(officer_only)):
     url = str(body.url)
     try:
         parsed = ingestion.fetch_url(url)
@@ -124,7 +126,8 @@ def get_document(doc_id: int, db: Session = Depends(get_db)):
 
 @router.post("/{doc_id}/analyze", response_model=list[PipelineStepOut], status_code=202,
              responses={409: {"description": "Already running, or findings already reviewed"}})
-def analyze(doc_id: int, background: BackgroundTasks, db: Session = Depends(get_db)):
+def analyze(doc_id: int, background: BackgroundTasks, db: Session = Depends(get_db),
+            _: User = Depends(officer_only)):
     """Start extraction -> citation check -> mapping -> drafting in the background.
     Poll GET /documents/{id}/pipeline for live progress."""
     doc = _load(db, doc_id)

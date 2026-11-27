@@ -4,10 +4,12 @@
  */
 import { expect, test } from "@playwright/test";
 import path from "node:path";
-import { failOnConsoleErrors, PDFS, SAMPLES, setRole, shot, toast } from "./helpers";
+import fs from "node:fs";
+import { failOnConsoleErrors, loginAs, PDFS, SAMPLES, shot, switchUser, toast, usernameOf } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 failOnConsoleErrors();
+test.beforeEach(({ page }) => loginAs(page, "priya"));     // the compliance officer, unless a test switches
 
 test("first run: officer loads the policy handbook and control register", async ({ page }) => {
   await page.goto("/");
@@ -116,7 +118,7 @@ test("review queue: pagination, approve, reject (comment required), edit & appro
 
 test("control owners can see findings but cannot decide on them", async ({ page }) => {
   await page.goto("/review");
-  await setRole(page, "Control Owner");
+  await switchUser(page, "rahul");
   await page.locator(".finding-list > button").first().click();
   await expect(page.getByText("Only a compliance officer can approve, edit or reject findings")).toBeVisible();
   await expect(page.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
@@ -168,8 +170,7 @@ test("control owner view shows only their own tasks", async ({ page }) => {
   const ownerOf = page.locator(".task-card .task-meta .avatar");
   await expect(ownerOf.first()).toBeVisible();
   const owner = (await ownerOf.first().getAttribute("title"))!;
-  await setRole(page, "Control Owner");
-  await page.getByLabel("Acting as owner").selectOption({ label: owner });
+  await switchUser(page, usernameOf(owner));
   await expect(page.locator(".role-banner")).toContainText("open actions from approved regulatory findings");
   await expect(page.locator(".user strong")).toHaveText(owner);
   const owners = await ownerOf.evaluateAll((els) => els.map((e) => e.getAttribute("title")));
@@ -177,7 +178,7 @@ test("control owner view shows only their own tasks", async ({ page }) => {
   expect(new Set(owners)).toEqual(new Set([owner]));
 });
 
-test("audit trail: human decisions with before/after, pagination, CSV export", async ({ page, request }) => {
+test("audit trail: human decisions with before/after, pagination, CSV export", async ({ page }) => {
   await page.goto("/audit");
   await expect(page.locator(".audit-row").first()).toBeVisible();
   await expect(page.locator(".pagination")).toContainText(/Showing 1–15 of \d+/);
@@ -192,11 +193,14 @@ test("audit trail: human decisions with before/after, pagination, CSV export", a
   await expect(page.locator(".audit-diff")).toContainText("AFTER");
   await shot(page, "desktop-07-audit");
 
-  const href = await page.getByRole("link", { name: "Export CSV" }).getAttribute("href");
-  expect(href).toContain("/audit/export.csv?actor_type=human&action=edited");
-  const csv = await request.get(href!);
-  expect(csv.status()).toBe(200);
-  expect(await csv.text()).toContain("timestamp_utc");
+  // the export is fetched with the login token, then saved as a file
+  const [download] = await Promise.all([page.waitForEvent("download"),
+    page.getByRole("button", { name: "Export CSV" }).click()]);
+  expect(download.suggestedFilename()).toMatch(/\.csv$/);
+  const csv = fs.readFileSync((await download.path())!, "utf-8");
+  expect(csv).toContain("timestamp_utc");
+  expect(csv).toContain("edited");
+  expect(csv).not.toContain(",ai,");                          // the filters were applied
 });
 
 test("policies: handbook, draft policy, traceability, paginated control register", async ({ page }) => {
@@ -220,7 +224,7 @@ test("policies: handbook, draft policy, traceability, paginated control register
 
 test("employee: only the policy assistant, grounded answers, escalation", async ({ page }) => {
   await page.goto("/");
-  await setRole(page, "Employee");
+  await switchUser(page, "karan");
   await expect(page).toHaveURL(/\/ask$/);
   await expect(page.locator("nav a")).toHaveCount(1);
   await page.getByRole("button", { name: "Can we store customer data in Google Sheets?" }).click();
@@ -250,6 +254,8 @@ test("global search and dashboard reflect everything above", async ({ page }) =>
   await expect(page.locator(".bell")).toContainText("18 pending reviews");
   await expect(page.locator("nav a", { hasText: "Review Queue" }).locator("b")).toHaveText("18");
   await expect(page.locator(".dashboard-grid.lower tbody tr").first()).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow, "dashboard must not scroll sideways on desktop").toBeLessThanOrEqual(1);
   await shot(page, "desktop-01-dashboard");
   await page.locator(".kpi", { hasText: "Critical gaps" }).click();
   await expect(page).toHaveURL(/severity=critical/);

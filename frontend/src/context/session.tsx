@@ -1,52 +1,81 @@
 /**
- * Who is using the app (demo role switcher - there is no login). The backend enforces the
- * same rules (only officers review, only owners/officers move actions), so the UI only
- * hides what a role can't use; it is not the security boundary.
+ * Who is logged in. Login sends username + password + the role picked on the slider to
+ * POST /auth/login and keeps the returned JWT (8 hours) in localStorage, so a refresh keeps
+ * you logged in. The backend checks the token and role on every request; the UI only hides
+ * what a role can't use, it is not the security boundary.
  */
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import type { User, UserRole } from "@/api/client";
+import { useQueryClient } from "@tanstack/react-query";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { api, authStore, LOGGED_OUT_EVENT, unwrap, type StoredAuth, type User, type UserRole } from "@/api/client";
 import { useUsers } from "@/api/hooks";
 
 type Session = {
+  user: User | null;            // the logged-in user (null = show the login page)
   role: UserRole;
-  setRole: (r: UserRole) => void;
-  user: User | null;            // the person acting in the current role
-  owners: User[];               // control owners (for the owner picker / assignment)
-  ownerId: number | null;
-  setOwnerId: (id: number) => void;
-  users: User[];
   isOfficer: boolean;
+  isStaff: boolean;             // officer or control owner (the compliance workspace)
+  users: User[];                // active users, for owner pickers (officer/owner only)
+  owners: User[];
+  login: (username: string, password: string, role: UserRole) => Promise<User>;
+  logout: (message?: string) => void;
+  notice: string | null;        // why we were logged out (shown on the login page)
 };
 
 const Ctx = createContext<Session | null>(null);
-const KEY = "complyx.session";
-
-function load(): { role: UserRole; ownerId: number | null } {
-  try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? "null");
-    if (v && ["officer", "owner", "employee"].includes(v.role)) return v;
-  } catch { /* storage unavailable - fall back to defaults */ }
-  return { role: "officer", ownerId: null };
-}
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const initial = load();
-  const [role, setRole] = useState<UserRole>(initial.role);
-  const [ownerId, setOwnerId] = useState<number | null>(initial.ownerId);
-  const users = useUsers().data ?? [];
+  const queryClient = useQueryClient();
+  const [auth, setAuth] = useState<StoredAuth | null>(() => authStore.get());
+  const [notice, setNotice] = useState<string | null>(null);
+  const user = auth?.user ?? null;
+  const isStaff = user?.role === "officer" || user?.role === "owner";
+  const users = useUsers(isStaff).data ?? [];
 
+  const logout = useCallback((message?: string) => {
+    authStore.clear();
+    queryClient.clear();          // never show one user's cached data to the next
+    setAuth(null);
+    setNotice(message ?? null);
+  }, [queryClient]);
+
+  const login = useCallback(async (username: string, password: string, role: UserRole) => {
+    const r = await unwrap(api.POST("/auth/login", { body: { username, password, role } }));
+    const next = { token: r.access_token, expiresAt: r.expires_at, user: r.user };
+    queryClient.clear();
+    authStore.set(next);
+    setAuth(next);
+    setNotice(null);
+    return r.user;
+  }, [queryClient]);
+
+  // the API rejected the token (expired, deactivated, role changed)
   useEffect(() => {
-    try { localStorage.setItem(KEY, JSON.stringify({ role, ownerId })); } catch { /* ignore */ }
-  }, [role, ownerId]);
+    const onLoggedOut = (e: Event) => logout((e as CustomEvent<string>).detail);
+    window.addEventListener(LOGGED_OUT_EVENT, onLoggedOut);
+    return () => window.removeEventListener(LOGGED_OUT_EVENT, onLoggedOut);
+  }, [logout]);
 
-  const value = useMemo<Session>(() => {
-    const owners = users.filter((u) => u.role === "owner");
-    const pick = (r: UserRole) => users.find((u) => u.role === r) ?? null;
-    const user =
-      role === "owner" ? owners.find((u) => u.id === ownerId) ?? owners[0] ?? null : pick(role);
-    return { role, setRole, user, owners, ownerId: role === "owner" ? user?.id ?? null : ownerId,
-             setOwnerId, users, isOfficer: role === "officer" };
-  }, [role, ownerId, users]);
+  // log out when the token expires, even if the app is idle
+  useEffect(() => {
+    if (!auth) return;
+    const ms = new Date(auth.expiresAt).getTime() - Date.now();
+    const t = window.setTimeout(() => logout("Your session has expired - please log in again."), Math.max(0, ms));
+    return () => window.clearTimeout(t);
+  }, [auth, logout]);
+
+  // on start-up, confirm the saved login is still valid and refresh the profile
+  useEffect(() => {
+    if (!authStore.get()) return;
+    unwrap(api.GET("/auth/me")).then((me) => {
+      const saved = authStore.get();
+      if (saved) { const next = { ...saved, user: me }; authStore.set(next); setAuth(next); }
+    }).catch(() => { /* a 401 already logged us out via LOGGED_OUT_EVENT; other errors: keep the session */ });
+  }, []);
+
+  const value = useMemo<Session>(() => ({
+    user, role: user?.role ?? "employee", isOfficer: user?.role === "officer", isStaff,
+    users, owners: users.filter((u) => u.role === "owner"), login, logout, notice,
+  }), [user, isStaff, users, login, logout, notice]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
@@ -60,3 +89,6 @@ export function useSession() {
 export const roleLabel: Record<UserRole, string> = {
   officer: "Compliance Officer", owner: "Control Owner", employee: "Employee",
 };
+
+/** Where each role lands after logging in. */
+export const roleHome: Record<UserRole, string> = { officer: "/", owner: "/actions", employee: "/ask" };

@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { downloadUrl } from "@/api/client";
+import { downloadPath } from "@/api/client";
 import { useAnalyze, useDocument, usePipeline } from "@/api/hooks";
 import PipelineSteps from "@/components/PipelineSteps";
-import { AiMeta, Empty, ErrorBox, Icon, Loading, PageHead, Pill } from "@/components/ui";
+import { AiMeta, DownloadButton, Empty, ErrorBox, Icon, Loading, PageHead, Pill } from "@/components/ui";
 import { useSession } from "@/context/session";
 import { useToast } from "@/context/toast";
 import { coverageLabel, fmtDate } from "@/lib/format";
@@ -46,7 +46,7 @@ export default function CircularDetail() {
                 description={<>{d.ref_no && <>{d.ref_no} · </>}Issued {fmtDate(d.issue_date)} · {d.page_count || "–"} page{d.page_count === 1 ? "" : "s"} · {d.clause_count} clauses · {d.source_type === "url" ? <a href={d.source} target="_blank" rel="noreferrer" className="text-btn" style={{ display: "inline" }}>source URL</a> : d.source}</>}>
         {d.is_sample && <Pill tone="sample">SAMPLE — FOR DEMO ONLY</Pill>}
         {statusPill(d)}
-        {d.source_type === "pdf" && <a className="secondary" href={downloadUrl.documentPdf(d.id)} target="_blank" rel="noreferrer"><Icon name="download" /> PDF</a>}
+        {d.source_type === "pdf" && <DownloadButton path={downloadPath.documentPdf(d.id)} filename={`${d.code}.pdf`}>PDF</DownloadButton>}
         {canAnalyse && <button className="primary" onClick={run} disabled={analyze.isPending}>
           <Icon name="spark" /> {d.status === "ingested" ? "Analyse" : "Re-run analysis"}</button>}
       </PageHead>
